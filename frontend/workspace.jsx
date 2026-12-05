@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
-  ChartNoAxesCombined, ClipboardList, Gift, LayoutDashboard, Leaf, LoaderCircle, LogOut,
+  CalendarDays, ChartNoAxesCombined, ClipboardList, Gift, LayoutDashboard, Leaf, LoaderCircle, LogOut,
   Menu, Plus, RefreshCw, Shapes, ShieldCheck, Truck, UserRound, UsersRound, X,
 } from "lucide-react";
 import AuthScreen from "./auth-screen.jsx";
@@ -10,12 +10,13 @@ import { Accounts, Complaints } from "./administration.jsx";
 import { Overview, Reports } from "./overview.jsx";
 import { PickupList, PickupRequest } from "./pickups.jsx";
 import { Campaigns, Directory, ProgramManager, Rewards } from "./programs.jsx";
-import Profile from "./profile.jsx";
+import Profile, { Availability } from "./profile.jsx";
 import { api, Brand } from "./ui.jsx";
 
 const routes = {
   home: ["Overview", LayoutDashboard],
   pickups: ["Pickups", Truck],
+  availability: ["Availability", CalendarDays],
   request: ["Request pickup", Plus],
   rewards: ["Rewards", Gift],
   campaigns: ["Campaigns", Leaf],
@@ -28,7 +29,7 @@ const routes = {
 };
 const menus = {
   customer: ["home", "pickups", "rewards", "campaigns", "collectors", "complaints", "profile"],
-  collector: ["home", "pickups", "reports", "profile"],
+  collector: ["home", "pickups", "availability", "reports", "profile"],
   admin: ["home", "pickups", "accounts", "categories", "campaigns", "rewards", "complaints", "reports"],
 };
 const roles = { customer: "Customer", collector: "Waste collector", admin: "Administrator" };
@@ -137,6 +138,7 @@ export default function Workspace() {
   if (data) {
     if (screen === "home") content = <Overview data={data} mutate={mutate} go={go} onNew={onNew} />;
     if (screen === "pickups") content = <PickupList data={data} mutate={mutate} onNew={onNew} />;
+    if (screen === "availability" && account.role === "collector") content = <Availability user={account} timeZone={data.timeZone} mutate={mutate} />;
     if (screen === "request") content = <PickupRequest key={initialCategory} initialCategory={initialCategory} data={data} mutate={mutate} onCreated={() => go("pickups")} />;
     if (screen === "profile") content = <Profile data={data} mutate={mutate} />;
     if (screen === "collectors") content = <Directory data={data} />;

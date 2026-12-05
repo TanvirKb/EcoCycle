@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { CalendarDays, CheckCircle2, Coins, PackageCheck, Plus, Recycle, Star, Truck, UsersRound } from "lucide-react";
 import { ActionForm, api, displayDate, Empty, Field, localIso, Panel } from "./ui.jsx";
-import { PickupList } from "./pickups.jsx";
+import { PickupList, UpcomingJobs } from "./pickups.jsx";
 
 const number = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 2 });
 
@@ -27,7 +27,7 @@ export function Overview({ data, mutate, go, onNew }) {
   const { open, completed } = pickupCounts(data);
   const customer = user.role === "customer";
   const collector = user.role === "collector";
-  const upcoming = pickups.find((pickup) => new Date(pickup.scheduledAt) > new Date() && ["pending", "assigned", "accepted"].includes(pickup.status));
+  const upcoming = !collector && pickups.find((pickup) => new Date(pickup.scheduledAt) > new Date() && ["pending", "assigned", "accepted"].includes(pickup.status));
   return <div className="stack">
     {collector && user.status !== "active" && <p className="message">
       {user.status === "pending" ? "Your collector application is under review. You can set your availability while you wait." : "Your collector application was rejected."}
@@ -38,8 +38,11 @@ export function Overview({ data, mutate, go, onNew }) {
         <p>{customer ? "Book a pickup and track your recycling activity."
           : collector ? "Review assigned pickups and manage your collection schedule."
           : "Review collector applications and coordinate waste pickups."}</p>
-        {customer ? <button className="button hero-button" onClick={() => onNew()}><Plus size={18} /> Request pickup</button>
-          : <button className="button hero-button" onClick={() => go("pickups")}><Truck size={18} /> View pickups</button>}
+        <div className="row">
+          {customer ? <button className="button hero-button" onClick={() => onNew()}><Plus size={18} /> Request pickup</button>
+            : <button className="button hero-button" onClick={() => go("pickups")}><Truck size={18} /> View pickups</button>}
+          {collector && <button className="button hero-button" onClick={() => go("availability")}><CalendarDays size={18} /> Set availability</button>}
+        </div>
       </div>
       <Recycle className="welcome-art" strokeWidth={0.7} aria-hidden="true" />
     </section>
@@ -57,6 +60,7 @@ export function Overview({ data, mutate, go, onNew }) {
       </div></div>
       <button className="button small" onClick={() => go("pickups")}>View schedule</button>
     </div>}
+    {collector && <UpcomingJobs data={data} mutate={mutate} />}
     <PickupList data={data} mutate={mutate} onlyRecent onNew={onNew} />
   </div>;
 }
