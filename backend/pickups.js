@@ -90,6 +90,15 @@ export async function getPickupRoute(db, user, pickupId, origin) {
   return computeRoute(origin, pickup.point);
 }
 
+function pointsForWeight(quantity, pointsPerKg) {
+  const [mantissa, exponent = "0"] = quantity.toString().split("e");
+  const [whole, fraction = ""] = mantissa.split(".");
+  // Quantities are at most 100,000 kg, so exponential notation only occurs for small fractions.
+  const scale = fraction.length - Number(exponent);
+  const units = BigInt(whole + fraction);
+  return Number(units * BigInt(pointsPerKg) / (10n ** BigInt(scale)));
+}
+
 async function collectionDetails(db, session, quantities, notes) {
   const unique = new Set(quantities.map(({ categoryId }) => categoryId));
   requireCondition(unique.size === quantities.length, 400, "Enter each waste category once.");
@@ -99,7 +108,7 @@ async function collectionDetails(db, session, quantities, notes) {
     const category = categories.find(({ _id }) => _id === categoryId);
     return {
       categoryId, name: category.name, quantity,
-      points: category.active && category.recyclable ? Math.floor(quantity * category.pointsPerKg) : 0,
+      points: category.active && category.recyclable ? pointsForWeight(quantity, category.pointsPerKg) : 0,
     };
   });
   return { entries, notes };
