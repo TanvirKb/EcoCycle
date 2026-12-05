@@ -180,7 +180,8 @@ function PickupCard({ pickup, data, mutate }) {
   async function submit(action, values = {}) {
     setBusy(true);
     try {
-      const result = await mutate(pickupPath, "PATCH", { action, ...values }, "Pickup updated.");
+      const message = { accept: "Pickup accepted.", reject: "Pickup declined." }[action] || "Pickup updated.";
+      const result = await mutate(pickupPath, "PATCH", { action, ...values }, message);
       if (result) setEditor("");
       return result;
     } finally {
@@ -266,6 +267,18 @@ function PickupCard({ pickup, data, mutate }) {
       </div>
     </div>}
   </article>;
+}
+
+export function UpcomingJobs({ data, mutate }) {
+  const now = Date.now();
+  const jobs = data.pickups.filter(({ status, scheduledAt }) =>
+    (status === "accepted" || status === "on the way") && new Date(scheduledAt).getTime() >= now
+  );
+  return <Panel title="Upcoming jobs">
+    {jobs.length ? <div className="stack">
+      {jobs.map((pickup) => <PickupCard key={pickup._id} pickup={pickup} data={data} mutate={mutate} />)}
+    </div> : <Empty>No upcoming jobs. Accepted pickups will appear here.</Empty>}
+  </Panel>;
 }
 
 export function PickupList({ data, mutate, onlyRecent = false, onNew }) {

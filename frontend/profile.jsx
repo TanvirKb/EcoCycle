@@ -7,9 +7,10 @@ import { ActionForm, Badge, Empty, Field, Panel, Select } from "./ui.jsx";
 const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const times = Array.from({ length: 49 }, (_, index) => `${String(Math.floor(index / 2)).padStart(2, "0")}:${index % 2 ? "30" : "00"}`);
 
-function Availability({ user, timeZone, mutate }) {
-  const [rows, setRows] = useState(() => user.availability.map((row, key) => ({ ...row, key })));
-  const [counter, setCounter] = useState(user.availability.length);
+export function Availability({ user, timeZone, mutate }) {
+  const availability = user.availability ?? [];
+  const [rows, setRows] = useState(() => availability.map((row, key) => ({ ...row, key })));
+  const [counter, setCounter] = useState(availability.length);
   function update(key, field, value) {
     setRows(rows.map((row) => row.key === key ? { ...row, [field]: value } : row));
   }
