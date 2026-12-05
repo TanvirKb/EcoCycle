@@ -19,7 +19,7 @@ function readImage(file) {
 }
 
 export function PickupRequest({ data, mutate, onCreated, initialCategory }) {
-  const { categories, user, timeZone } = data;
+  const { campaigns = [], categories, user, timeZone } = data;
   const [point, setPoint] = useState(blankPoint);
   const [image, setImage] = useState(null);
   const [category, setCategory] = useState(initialCategory || "");
@@ -31,6 +31,11 @@ export function PickupRequest({ data, mutate, onCreated, initialCategory }) {
   const [draft, setDraft] = useState(null);
   const [requestError, setRequestError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const now = Date.now();
+  const eligibleCampaigns = campaigns.filter((campaign) =>
+    campaign.categoryId === (draft?.categoryId ?? category)
+    && Date.parse(campaign.startsAt) <= now && Date.parse(campaign.endsAt) > now
+  );
 
   async function changeImage(event) {
     const input = event.currentTarget;
@@ -100,7 +105,16 @@ export function PickupRequest({ data, mutate, onCreated, initialCategory }) {
     }
   }
 
+  const campaignNotice = eligibleCampaigns.length > 0 && <div className="message full" role="status">
+    <strong>Eligible campaigns</strong>
+    <ul className="plain-list">{eligibleCampaigns.map(({ _id, title, bonus, endsAt }) => <li key={_id}>
+      {title}{bonus > 0 && ` · ${bonus} bonus points`} · Request before {displayDate(endsAt, timeZone)} ({timeZone})
+    </li>)}</ul>
+    {eligibleCampaigns.some(({ bonus }) => bonus > 0) && <p>Bonus points are awarded after the eligible waste is collected and the pickup is completed.</p>}
+  </div>;
+
   const editor = <ActionForm onSubmit={review} label="Review request">
+      {!draft && campaignNotice}
       <Field label="Waste category"><Select value={category} onChange={(event) => setCategory(event.target.value)} required>
         <option value="" disabled>Select a category</option>
         {categories.map(({ _id, name }) => <option key={_id} value={_id}>{name}</option>)}
@@ -137,6 +151,7 @@ export function PickupRequest({ data, mutate, onCreated, initialCategory }) {
       {categories.length ? editor : <Empty>No active waste categories are available.</Empty>}
     </div>
     {draft && <ActionForm onSubmit={confirm} label="Confirm pickup request">
+      {campaignNotice}
       <dl className="stack full">
         <div><dt className="muted">Waste category</dt><dd>{categories.find(({ _id }) => _id === draft.categoryId)?.name}</dd></div>
         <div><dt className="muted">Estimated quantity</dt><dd>{draft.estimate} kg</dd></div>

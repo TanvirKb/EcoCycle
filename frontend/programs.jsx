@@ -9,8 +9,8 @@ export function Campaigns({ data, onRequest }) {
     {data.campaigns.length ? <div className="program-grid">{data.campaigns.map((campaign) => <article className="program-card stack" key={campaign._id}>
       <div className="icon-tile"><Leaf size={21} /></div>
       <div><h3>{campaign.title}</h3><p className="muted">{campaign.categoryName} · {campaign.bonus} bonus points</p></div>
-      <p>{campaign.description}</p>
-      <p className="muted">Ends {displayDate(campaign.endsAt, data.timeZone)}</p>
+      {campaign.description && <p>{campaign.description}</p>}
+      <p className="muted">{displayDate(campaign.startsAt, data.timeZone)} to {displayDate(campaign.endsAt, data.timeZone)} · {data.timeZone}</p>
       <button className="button small" onClick={() => onRequest(campaign.categoryId)}>Book eligible pickup</button>
     </article>)}</div> : <Empty>There are no active campaigns.</Empty>}
   </Panel>;
@@ -68,7 +68,7 @@ export function Directory({ data }) {
 const schemas = {
   categories: { singular: "category", title: "Waste categories", description: "Manage waste types and points awarded per kilogram." },
   rewards: { singular: "reward", title: "Rewards", description: "Set up benefits customers can redeem with their points." },
-  campaigns: { singular: "campaign", title: "Recycling campaigns", description: "Offer bonus points for eligible collections during a campaign." },
+  campaigns: { singular: "campaign", title: "Recycling campaigns", description: "Offer bonus points when customers request eligible pickups during a campaign." },
 };
 
 function ProgramEditor({ type, item, data, onSave }) {
@@ -107,6 +107,7 @@ export function ProgramManager({ type, data, mutate }) {
   const [editing, setEditing] = useState(null);
   const config = schemas[type];
   const item = data[type].find(({ _id }) => _id === editing);
+  const now = Date.now();
   async function save(values) {
     const result = await mutate(item ? `${type}/${item._id}` : type, item ? "PATCH" : "POST", values, "Changes saved.");
     if (result) setEditing(null);
@@ -123,8 +124,17 @@ export function ProgramManager({ type, data, mutate }) {
         {type === "rewards" && `${entry.points} points · ${entry.description}`}
         {type === "campaigns" && `${entry.categoryName} · ${entry.bonus} bonus points · ${displayDate(entry.startsAt, data.timeZone)} to ${displayDate(entry.endsAt, data.timeZone)}`}
       </p></div>
-      <div className="row">{type !== "campaigns" && <Badge value={entry.active ? "active" : "inactive"} />}
+      <div className="row">
+        <Badge value={type === "campaigns" ? campaignStatus(entry, data.categories, now) : entry.active ? "active" : "inactive"} />
         <button className="button small" onClick={() => setEditing(entry._id)}>Edit</button></div>
     </li>)}</ul> : <Empty>No entries yet.</Empty>}
   </Panel>;
+}
+
+function campaignStatus(campaign, categories, now) {
+  if (Date.parse(campaign.endsAt) <= now) return "ended";
+  if (Date.parse(campaign.startsAt) > now) return "scheduled";
+  return categories.some(({ _id, active }) => _id === campaign.categoryId && active)
+    ? "active"
+    : "category inactive";
 }
