@@ -1,0 +1,60 @@
+# EcoCycle
+
+EcoCycle implements the **Smart Waste Pickup and Recycling Management System** in the revised assignment. It uses Next.js, JavaScript, Tailwind CSS, and MongoDB Atlas. Database queries and transactions use the official MongoDB Node.js driver directly.
+
+## Run locally
+
+1. Install Node.js 22 or newer and run `npm ci`.
+2. Copy `.env.example` to `.env.local`. Set `MONGODB_URI` to your Atlas **Drivers** connection string, `MONGODB_DB` to your database name, and `ADMIN_EMAIL` and `ADMIN_PASSWORD` to your admin credentials. Give the Atlas database user `readWrite` access to that database, and add the application host to your Atlas IP access list. [MongoDB Atlas connection guide](https://www.mongodb.com/docs/drivers/node/current/get-started/)
+3. Run `npm run seed` to create the admin and six starter waste categories. Rerunning the seed preserves existing categories and the existing admin password.
+4. Run `npm run dev` and open [http://localhost:3000](http://localhost:3000). Register customer and collector accounts on the sign-in page. Use the seeded admin account to review collector applications.
+
+If the seed reports that the network cannot look up Atlas, go back to **Connect → Drivers** in Atlas and turn off **SRV Connection String**. Copy the standard string that starts with `mongodb://`, replace its database password placeholder, and update `MONGODB_URI` in `.env.local`. Run `npm run seed` again and restart the app. [Atlas connection troubleshooting](https://www.mongodb.com/docs/atlas/troubleshoot-connection/)
+
+`npm run build` creates a production build and `npm start` serves it. For Vercel, import the repository root as a Next.js project and add the environment variables in the project settings. Run the seed once against the Atlas database that the deployment will use.
+
+### Assignment integrations
+
+| Integration | Configuration |
+| --- | --- |
+| Leaflet | The map uses OpenStreetMap tiles and needs no key. Customers can pin a point, use device location, or enter coordinates. [Leaflet guide](https://leafletjs.com/examples-v1/quick-start/) · [OpenStreetMap tile policy](https://operations.osmfoundation.org/policies/tiles/) |
+| OpenRouteService | Set `OPENROUTESERVICE_API_KEY`. Collectors can start from their device location or a typed address. The app displays the route, distance, duration, and turn-by-turn instructions. [OpenRouteService API](https://api.openrouteservice.org/) |
+| SendGrid | Set `SENDGRID_API_KEY` with Mail Send permission and set `SENDGRID_FROM_EMAIL` to your verified sender address. [SendGrid Mail Send API](https://www.twilio.com/docs/sendgrid/api-reference/mail-send/mail-send) |
+| Gemini | Set `GEMINI_API_KEY`. The default `GEMINI_MODEL` is `gemini-3.5-flash-lite`. When the customer requests a suggestion, the app sends the photo and the active category names to Gemini. The customer can use the suggestion or choose a category manually. [Gemini image inputs](https://aistudio.google.com/docs/image-understanding) |
+
+Pickup changes queue emails in Atlas and trigger a delivery attempt when SendGrid is configured. Set `CRON_SECRET` and schedule `GET /api/cron/emails` every five minutes with `Authorization: Bearer <CRON_SECRET>`. The scheduler retries failed deliveries and sends reminders to both the customer and collector about one hour before an accepted pickup. Rescheduling or cancelling removes the old reminders from the active queue.
+
+## Workflows
+
+| Role | What the dashboard supports |
+| --- | --- |
+| Customer | Manage contact details and saved addresses, request a pickup with a map point and optional photo, track or change a request, view campaigns, check and redeem points, review a collector after completion, and follow complaint responses. |
+| Collector | Set weekly availability, accept or decline assignments after approval, get driving directions, record actual waste quantities by category, update pickup status, and filter private performance reports. |
+| Administrator | Approve or reject collector applications, assign pickups, manage categories and point rates, configure campaigns and rewards, respond to complaints, and filter recycling analytics by date range. |
+
+Pickup slots are 30 minutes in `APP_TIME_ZONE` (default `Asia/Dhaka`). Admins assign an approved collector with matching availability. Declining or rescheduling returns the pickup to Pending for reassignment. Points are calculated from the collected kilograms and the active category rules at the time the collector records the waste. A campaign can add bonus points when an eligible pickup is requested during its period and completed with qualifying waste.
+
+## Project structure
+
+The three parts run as one Next.js app. The browser calls `/api` on the same site, and the backend connects to Atlas.
+
+| Path | Contents |
+| --- | --- |
+| `frontend/` | Browser screens and styles. `workspace.jsx` switches between dashboards, `auth-screen.jsx` handles sign-in, and `ui.jsx` contains shared controls. |
+| `frontend/pickups.jsx`, `map.jsx`, `profile.jsx` | Pickup forms and tracking, map and route controls, and user profiles. |
+| `frontend/overview.jsx`, `programs.jsx`, `administration.jsx`, `styles.css` | Dashboard and reports, recycling programs, applications and complaints, and shared styles. |
+| `backend/` | Server logic. `api.js` routes requests, `auth.js` manages passwords and sessions, `http.js` validates requests, and `scheduling.js` handles time slots. |
+| `backend/pickups.js`, `programs.js`, `dashboard.js`, `reports.js` | Pickup status and points, campaigns and rewards, dashboard data, and analytics. |
+| `backend/integrations.js`, `notifications.js` | OpenRouteService, Gemini, and SendGrid requests, plus the email queue. |
+| `database/mongo.js`, `seed.js` | Atlas connection and indexes, plus setup for the admin and starter categories. |
+| `app/` | Next.js entry points for the layout, home page, and API. |
+| Root configuration | `.env.example` lists settings, `.gitignore` excludes local files, and the package and build configs define dependencies and commands. |
+
+MongoDB stores users, sessions, pickups and their status history, private pickup images, categories, campaigns, rewards, the points ledger, complaints, reviews, and queued emails. Pickup completion commits its status and point award together. Reward redemption commits its balance deduction and ledger entry together.
+
+## Manual workflow check
+
+1. Register a customer and a collector. Sign in as admin, approve the collector, and create a reward.
+2. Sign in as collector and save weekly availability. Sign in as customer and book a pickup at a matching time.
+3. Assign the pickup as admin. As collector, accept it, mark it On the Way, record collected quantities, and complete it.
+4. As customer, check the tracking history and earned points, leave a review, redeem a reward, and submit a complaint. As admin, respond and check the analytics.

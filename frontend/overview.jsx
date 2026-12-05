@@ -1,0 +1,127 @@
+"use client";
+
+import { useState } from "react";
+import { CalendarDays, CheckCircle2, Coins, PackageCheck, Plus, Recycle, Star, Truck, UsersRound } from "lucide-react";
+import { ActionForm, api, displayDate, Empty, Field, localIso, Panel } from "./ui.jsx";
+import { PickupList } from "./pickups.jsx";
+
+const number = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 2 });
+
+function Metric({ icon: Icon, label, value }) {
+  return <article className="metric">
+    <span className="icon-tile"><Icon size={21} /></span>
+    <span>{label}</span><strong>{value}</strong>
+  </article>;
+}
+
+function pickupCounts(data) {
+  const count = (states) => data.pickups.filter(({ status }) => states.includes(status)).length;
+  return {
+    open: count(["pending", "assigned", "accepted", "on the way", "collected"]),
+    completed: count(["completed"]),
+  };
+}
+
+export function Overview({ data, mutate, go, onNew }) {
+  const { user, pickups, timeZone, summary } = data;
+  const { open, completed } = pickupCounts(data);
+  const customer = user.role === "customer";
+  const collector = user.role === "collector";
+  const upcoming = pickups.find((pickup) => new Date(pickup.scheduledAt) > new Date() && ["pending", "assigned", "accepted"].includes(pickup.status));
+  return <div className="stack">
+    {collector && user.status !== "active" && <p className="message">
+      {user.status === "pending" ? "Your collector application is under review. You can set your availability while you wait." : "Your collector application was rejected."}
+    </p>}
+    <section className="welcome">
+      <div>
+        <h2>Welcome, {user.name.split(" ")[0]}</h2>
+        <p>{customer ? "Book a pickup and track your recycling activity."
+          : collector ? "Review assigned pickups and manage your collection schedule."
+          : "Review collector applications and coordinate waste pickups."}</p>
+        {customer ? <button className="button hero-button" onClick={() => onNew()}><Plus size={18} /> Request pickup</button>
+          : <button className="button hero-button" onClick={() => go("pickups")}><Truck size={18} /> View pickups</button>}
+      </div>
+      <Recycle className="welcome-art" strokeWidth={0.7} aria-hidden="true" />
+    </section>
+    <div className="metrics">
+      <Metric label={customer ? "Open requests" : "Open pickups"} value={open} icon={Truck} />
+      <Metric label="Completed pickups" value={completed} icon={CheckCircle2} />
+      {customer ? <Metric label="Reward points" value={number.format(user.points)} icon={Coins} />
+        : collector ? <Metric label="Average rating" value={summary?.rating ? `${summary.rating.average.toFixed(1)}/5` : "—"} icon={Star} />
+        : <Metric label="Collector applications" value={data.users.filter(({ role, status }) => role === "collector" && status === "pending").length} icon={UsersRound} />}
+    </div>
+    {upcoming && <div className="next-pickup row between">
+      <div className="row"><span className="icon-tile"><CalendarDays size={21} /></span><div>
+        <strong>Next scheduled pickup</strong>
+        <p className="muted">{upcoming.categoryName} · {displayDate(upcoming.scheduledAt, timeZone)}</p>
+      </div></div>
+      <button className="button small" onClick={() => go("pickups")}>View schedule</button>
+    </div>}
+    <PickupList data={data} mutate={mutate} onlyRecent onNew={onNew} />
+  </div>;
+}
+
+export function Reports({ data }) {
+  const [report, setReport] = useState(data.summary);
+  const [filtered, setFiltered] = useState(false);
+  const [error, setError] = useState("");
+  const { counts, waste, customers, collectors, rating, points } = filtered ? report : data.summary;
+  const admin = data.user.role === "admin";
+  const maximum = Math.max(...waste.map(({ kilograms }) => kilograms), 1);
+  const totalWaste = waste.reduce((sum, item) => sum + item.kilograms, 0);
+  async function filter(form) {
+    setError("");
+    try {
+      const query = new URLSearchParams();
+      const from = form.get("from");
+      const to = form.get("to");
+      if (from) query.set("from", localIso(from, data.timeZone));
+      if (to) {
+        const end = new Date(`${to}T00:00:00Z`);
+        end.setUTCDate(end.getUTCDate() + 1);
+        query.set("to", localIso(end.toISOString().slice(0, 10), data.timeZone));
+      }
+      setReport(await api(`report?${query}`));
+      setFiltered(Boolean(from || to));
+    } catch (failure) {
+      setError(failure.message);
+    }
+  }
+  return <div className="stack">
+    <Panel title="Report period" description={admin ? "Filter by request date. Points use the date of the transaction." : "Filter jobs by scheduled pickup date."}>
+      <ActionForm label="Apply date filter" onSubmit={filter}>
+        <Field label="From"><input type="date" name="from" /></Field><Field label="Through"><input type="date" name="to" /></Field>
+        {error && <p className="message error full" role="alert">{error}</p>}
+      </ActionForm>
+    </Panel>
+    <div className="metrics">
+      <Metric label={admin ? "Total requests" : "Assigned jobs"} value={Object.values(counts).reduce((sum, count) => sum + count, 0)} icon={Truck} />
+      <Metric label="Completed" value={counts.completed || 0} icon={CheckCircle2} />
+      <Metric label="Cancelled" value={counts.cancelled || 0} icon={CalendarDays} />
+      <Metric label="Collected waste" value={`${number.format(totalWaste)} kg`} icon={PackageCheck} />
+      {admin ? <Metric label="Participating customers" value={customers} icon={UsersRound} />
+        : <Metric label="Average customer rating" value={rating ? `${rating.average.toFixed(1)}/5` : "—"} icon={Star} />}
+    </div>
+    <Panel title="Collected waste by category">
+      {waste.length ? <ul className="chart-list">{waste.map(({ _id, name, kilograms }) => <li key={_id}>
+        <div className="row between"><strong>{name}</strong><span>{number.format(kilograms)} kg</span></div>
+        <div className="bar-track"><span style={{ width: `${kilograms / maximum * 100}%` }} /></div>
+      </li>)}</ul> : <Empty>No collected waste in this range.</Empty>}
+    </Panel>
+    {admin && <>
+      <Panel title="Collector activity">
+        {collectors.length ? <ul className="data-list">{collectors.map((collector) => <li key={collector._id} className="row between">
+          <strong>{collector.name}</strong><span>{collector.completed} completed · {collector.jobs} tracked</span>
+        </li>)}</ul> : <Empty>No collector activity in this range.</Empty>}
+      </Panel>
+      <Panel title="Reward-point distribution">
+        <ul className="data-list">{["earned", "redeemed"].map((type) => {
+          const value = points.find(({ _id }) => _id === type);
+          return <li key={type} className="row between"><strong className="capitalize">{type}</strong>
+            <span>{number.format(Math.abs(value?.points || 0))} points · {value?.count || 0} transactions</span>
+          </li>;
+        })}</ul>
+      </Panel>
+    </>}
+  </div>;
+}

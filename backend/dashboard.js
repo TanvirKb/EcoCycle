@@ -1,0 +1,34 @@
+import { publicUser } from "./auth.js";
+import { listPickups } from "./pickups.js";
+import { collectorDirectory } from "./programs.js";
+import { report } from "./reports.js";
+import { timeZone } from "./scheduling.js";
+
+const userProjection = { passwordHash: 0 };
+
+export async function dashboard(db, user) {
+  const admin = user.role === "admin";
+  const customer = user.role === "customer";
+  const now = new Date();
+  const categoryFilter = admin || !customer ? {} : { active: true };
+  const campaignFilter = admin ? {} : { startsAt: { $lte: now }, endsAt: { $gt: now } };
+  const complaintsFilter = customer ? { customerId: user._id } : {};
+  const [pickups, categories, campaigns, rewards, complaints, users, ledger, collectors, summary, reviewed] = await Promise.all([
+    listPickups(db, user),
+    db.collection("categories").find(categoryFilter).sort({ name: 1 }).toArray(),
+    db.collection("campaigns").find(campaignFilter).sort({ startsAt: -1 }).toArray(),
+    db.collection("rewards").find(admin ? {} : { active: true }).sort({ points: 1 }).toArray(),
+    admin || customer ? db.collection("complaints").find(complaintsFilter).sort({ createdAt: -1 }).toArray() : [],
+    admin ? db.collection("users").find({ role: { $ne: "admin" } }, { projection: userProjection }).sort({ createdAt: -1 }).toArray() : [],
+    customer ? db.collection("ledger").find({ customerId: user._id }).sort({ createdAt: -1 }).toArray() : [],
+    customer ? collectorDirectory(db) : [],
+    customer ? null : report(db, user, new URLSearchParams()),
+    customer ? db.collection("reviews").find({ customerId: user._id }, { projection: { _id: 1 } }).toArray() : [],
+  ]);
+  return {
+    user: publicUser(user), timeZone, pickups, categories,
+    campaigns: customer ? campaigns.filter((campaign) => categories.some(({ _id }) => _id === campaign.categoryId)) : campaigns,
+    rewards, complaints, users, ledger,
+    collectors, summary, reviewed: reviewed.map(({ _id }) => _id),
+  };
+}

@@ -1,0 +1,188 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import {
+  ChartNoAxesCombined, ClipboardList, Gift, LayoutDashboard, Leaf, LoaderCircle, LogOut,
+  Menu, Plus, RefreshCw, Shapes, ShieldCheck, Truck, UserRound, UsersRound, X,
+} from "lucide-react";
+import AuthScreen from "./auth-screen.jsx";
+import { Accounts, Complaints } from "./administration.jsx";
+import { Overview, Reports } from "./overview.jsx";
+import { PickupList, PickupRequest } from "./pickups.jsx";
+import { Campaigns, Directory, ProgramManager, Rewards } from "./programs.jsx";
+import Profile from "./profile.jsx";
+import { api, Brand } from "./ui.jsx";
+
+const routes = {
+  home: ["Overview", LayoutDashboard],
+  pickups: ["Pickups", Truck],
+  request: ["Request pickup", Plus],
+  rewards: ["Rewards", Gift],
+  campaigns: ["Campaigns", Leaf],
+  collectors: ["Collectors", UsersRound],
+  complaints: ["Complaints", ClipboardList],
+  profile: ["Profile", UserRound],
+  accounts: ["Accounts", ShieldCheck],
+  categories: ["Waste categories", Shapes],
+  reports: ["Reports", ChartNoAxesCombined],
+};
+const menus = {
+  customer: ["home", "pickups", "rewards", "campaigns", "collectors", "complaints", "profile"],
+  collector: ["home", "pickups", "reports", "profile"],
+  admin: ["home", "pickups", "accounts", "categories", "campaigns", "rewards", "complaints", "reports"],
+};
+const roles = { customer: "Customer", collector: "Waste collector", admin: "Administrator" };
+
+export default function Workspace() {
+  const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState(null);
+  const [screen, setScreen] = useState("home");
+  const [initialCategory, setInitialCategory] = useState("");
+  const [sidebar, setSidebar] = useState(false);
+  const [notice, setNotice] = useState(null);
+  const [logoutBusy, setLogoutBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const requestVersion = useRef(0);
+  const userId = user?._id;
+
+  useEffect(() => {
+    let mounted = true;
+    api("session").then(({ user }) => { if (mounted) setUser(user); })
+      .catch((error) => { if (mounted) setNotice({ error: true, text: error.message }); })
+      .finally(() => { if (mounted) setLoading(false); });
+    return () => { mounted = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!userId) return;
+    let mounted = true;
+    const version = ++requestVersion.current;
+    api("dashboard").then((result) => {
+      if (mounted && version === requestVersion.current) setData(result);
+    })
+      .catch((error) => { if (mounted) setNotice({ error: true, text: error.message }); });
+    return () => { mounted = false; };
+  }, [userId]);
+
+  function go(next) {
+    setScreen(next);
+    setSidebar(false);
+    window.scrollTo(0, 0);
+  }
+
+  function onNew(category = "") {
+    setInitialCategory(category);
+    go("request");
+  }
+
+  async function refresh() {
+    const version = ++requestVersion.current;
+    const result = await api("dashboard");
+    if (version === requestVersion.current) setData(result);
+  }
+
+  async function reloadDashboard() {
+    setRefreshing(true);
+    try {
+      await refresh();
+      setNotice(null);
+    } catch (error) {
+      setNotice({ error: true, text: error.message });
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  async function mutate(path, method, body, message) {
+    setNotice(null);
+    try {
+      const result = await api(path, method, body);
+      try {
+        await refresh();
+        if (message) setNotice({ text: message });
+      } catch {
+        setNotice({ error: true, text: "Change saved. Refresh the dashboard to see the latest data." });
+      }
+      return result;
+    } catch (error) {
+      setNotice({ error: true, text: error.message });
+      return null;
+    }
+  }
+
+  async function signOut() {
+    setLogoutBusy(true);
+    try {
+      await api("logout", "POST");
+      requestVersion.current++;
+      setData(null);
+      setUser(null);
+      setScreen("home");
+      setSidebar(false);
+      setNotice(null);
+    } catch (error) {
+      setNotice({ error: true, text: error.message });
+    } finally {
+      setLogoutBusy(false);
+    }
+  }
+
+  if (loading) return <main className="loading-screen"><Brand /><LoaderCircle className="spin" aria-label="Opening EcoCycle" /></main>;
+  if (!user) return <AuthScreen onAuth={(account) => { setNotice(null); setUser(account); }} />;
+  const account = data?.user || user;
+  const admin = account.role === "admin";
+  const customer = account.role === "customer";
+  let content;
+  if (data) {
+    if (screen === "home") content = <Overview data={data} mutate={mutate} go={go} onNew={onNew} />;
+    if (screen === "pickups") content = <PickupList data={data} mutate={mutate} onNew={onNew} />;
+    if (screen === "request") content = <PickupRequest key={initialCategory} initialCategory={initialCategory} data={data} mutate={mutate} onCreated={() => go("pickups")} />;
+    if (screen === "profile") content = <Profile data={data} mutate={mutate} />;
+    if (screen === "collectors") content = <Directory data={data} />;
+    if (screen === "accounts") content = <Accounts data={data} mutate={mutate} />;
+    if (screen === "complaints") content = <Complaints data={data} mutate={mutate} />;
+    if (screen === "reports") content = <Reports data={data} />;
+    if (screen === "rewards" && !admin) content = <Rewards data={data} mutate={mutate} />;
+    if (screen === "campaigns" && !admin) content = <Campaigns data={data} onRequest={onNew} />;
+    if (admin && ["categories", "campaigns", "rewards"].includes(screen)) content = <ProgramManager key={screen} type={screen} data={data} mutate={mutate} />;
+  }
+
+  return <div className="shell">
+    <aside className={sidebar ? "sidebar open" : "sidebar"}>
+      <div className="row between"><Brand /><button className="button icon mobile-only" aria-label="Close menu" onClick={() => setSidebar(false)}><X size={21} /></button></div>
+      <nav aria-label="Dashboard">
+        {menus[account.role].map((route) => {
+          const [label, Icon] = routes[route];
+          return <button key={route} className={screen === route ? "nav-link selected" : "nav-link"} aria-current={screen === route ? "page" : undefined}
+            onClick={() => go(route)}><Icon size={19} /> {label}</button>;
+        })}
+      </nav>
+      <div className="user-area">
+        <div className="row"><div className="avatar">{account.name.slice(0, 1).toUpperCase()}</div>
+          <div><strong>{account.name}</strong><p>{roles[account.role]}</p></div></div>
+        <button className="nav-link" disabled={logoutBusy} onClick={signOut}><LogOut size={18} /> Sign out</button>
+      </div>
+    </aside>
+    {sidebar && <button type="button" className="sidebar-overlay" aria-label="Close menu" onClick={() => setSidebar(false)} />}
+    <div className="main-column">
+      <header className="topbar">
+        <div className="row"><button className="button icon mobile-only" aria-label="Open menu" onClick={() => setSidebar(true)}><Menu size={21} /></button>
+          <h1>{routes[screen][0]}</h1></div>
+        <div className="row">
+          {data && <button className="button icon" type="button" aria-label="Refresh dashboard" title="Refresh dashboard" disabled={refreshing}
+            onClick={reloadDashboard}><RefreshCw size={18} className={refreshing ? "spin" : undefined} /></button>}
+          {customer && !["home", "request"].includes(screen) && <button className="button primary top-cta" onClick={() => onNew()}><Plus size={18} /> Request pickup</button>}
+        </div>
+      </header>
+      <main className="dashboard-content">
+        {content || (notice?.error
+          ? <button className="button" disabled={refreshing} onClick={reloadDashboard}>Retry dashboard</button>
+          : <p className="row muted"><LoaderCircle className="spin" size={19} /> Loading dashboard…</p>)}
+      </main>
+    </div>
+    {notice && <div className={`toast ${notice.error ? "error" : ""}`} role={notice.error ? "alert" : "status"}>
+      <span>{notice.text}</span><button className="button small icon" aria-label="Dismiss message" onClick={() => setNotice(null)}><X size={17} /></button>
+    </div>}
+  </div>;
+}
