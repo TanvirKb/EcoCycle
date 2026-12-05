@@ -28,21 +28,28 @@ export function PickupRequest({ data, mutate, onCreated, initialCategory }) {
   const [scanning, setScanning] = useState(false);
   const [reading, setReading] = useState(false);
   const [imageError, setImageError] = useState("");
+  const [draft, setDraft] = useState(null);
+  const [requestError, setRequestError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
   async function changeImage(event) {
-    const file = event.target.files[0];
+    const input = event.currentTarget;
+    const file = input.files[0];
     setImage(null);
     setAnalysis(null);
     setImageError("");
     if (!file) return;
     if (!["image/jpeg", "image/png"].includes(file.type) || file.size > 2 * 1024 * 1024) {
       setImageError("Choose a JPEG or PNG up to 2 MB.");
-      event.target.value = "";
+      input.value = "";
       return;
     }
     setReading(true);
     try { setImage(await readImage(file)); }
-    catch (failure) { setImageError(failure.message); }
+    catch (failure) {
+      input.value = "";
+      setImageError(failure.message);
+    }
     finally { setReading(false); }
   }
 
@@ -55,22 +62,45 @@ export function PickupRequest({ data, mutate, onCreated, initialCategory }) {
     finally { setScanning(false); }
   }
 
-  async function submit(fields) {
+  function review(fields) {
+    setRequestError("");
     if (reading) {
       setImageError("Wait for your image to finish loading.");
       return;
     }
-    const result = await mutate("pickups", "POST", {
+    const scheduledAt = localIso(`${fields.get("day")}T${fields.get("slot")}`, timeZone);
+    if (Date.parse(scheduledAt) <= Date.now()) {
+      setRequestError("Choose a future pickup time.");
+      return;
+    }
+    const pickupAddress = fields.get("address").trim();
+    if (pickupAddress.length < 5) {
+      setRequestError("Enter a pickup address with at least 5 characters.");
+      return;
+    }
+    setDraft({
       categoryId: category, estimate: Number(fields.get("estimate")),
-      scheduledAt: localIso(`${fields.get("day")}T${fields.get("slot")}`, timeZone),
-      address: fields.get("address"), description: fields.get("description"),
+      scheduledAt, address: pickupAddress, description: fields.get("description").trim(),
       point: { lat: Number(point.lat), lng: Number(point.lng) }, image,
-    }, "Pickup requested.");
-    if (result) onCreated();
+    });
   }
 
-  return <Panel title="Pickup details" description="Choose what to collect and where to meet your collector.">
-    {categories.length ? <ActionForm onSubmit={submit} label="Request pickup">
+  async function confirm() {
+    if (Date.parse(draft.scheduledAt) <= Date.now()) {
+      setDraft(null);
+      setRequestError("Choose a future pickup time.");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const result = await mutate("pickups", "POST", draft, "Pickup requested.");
+      if (result) onCreated();
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const editor = <ActionForm onSubmit={review} label="Review request">
       <Field label="Waste category"><Select value={category} onChange={(event) => setCategory(event.target.value)} required>
         <option value="" disabled>Select a category</option>
         {categories.map(({ _id, name }) => <option key={_id} value={_id}>{name}</option>)}
@@ -98,7 +128,27 @@ export function PickupRequest({ data, mutate, onCreated, initialCategory }) {
             <button type="button" className="button small" onClick={() => setCategory(analysis.suggestion._id)}>Use suggestion</button></div>
           : <p>No active category matched. Choose the category manually.</p>)}
       </div>
-    </ActionForm> : <Empty>No active waste categories are available.</Empty>}
+      {requestError && <p role="alert" className="message error full">{requestError}</p>}
+    </ActionForm>;
+
+  return <Panel title={draft ? "Review pickup request" : "Pickup details"}
+    description={draft ? undefined : "Choose what to collect and where to meet your collector."}>
+    <div hidden={Boolean(draft)}>
+      {categories.length ? editor : <Empty>No active waste categories are available.</Empty>}
+    </div>
+    {draft && <ActionForm onSubmit={confirm} label="Confirm pickup request">
+      <dl className="stack full">
+        <div><dt className="muted">Waste category</dt><dd>{categories.find(({ _id }) => _id === draft.categoryId)?.name}</dd></div>
+        <div><dt className="muted">Estimated quantity</dt><dd>{draft.estimate} kg</dd></div>
+        <div><dt className="muted">Pickup date and time</dt><dd>{displayDate(draft.scheduledAt, timeZone)} · {timeZone}</dd></div>
+        <div><dt className="muted">Pickup address</dt><dd>{draft.address}</dd></div>
+        {draft.description && <div><dt className="muted">Description</dt><dd>{draft.description}</dd></div>}
+        {draft.image && <div><dt className="muted">Waste photo</dt><dd>Attached</dd></div>}
+      </dl>
+      <div className="full">
+        <button type="button" className="button" disabled={submitting} onClick={() => setDraft(null)}>Edit pickup details</button>
+      </div>
+    </ActionForm>}
   </Panel>;
 }
 
