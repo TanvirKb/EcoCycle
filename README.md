@@ -24,6 +24,8 @@ If the seed reports that the network cannot look up Atlas, go back to **Connect 
 
 Pickup changes queue emails in Atlas and trigger a delivery attempt when SendGrid is configured. Set `CRON_SECRET` and schedule `GET /api/cron/emails` every five minutes with `Authorization: Bearer <CRON_SECRET>`. The scheduler retries failed deliveries and sends reminders to both the customer and collector about one hour before an accepted pickup. Rescheduling or cancelling removes the old reminders from the active queue.
 
+Customers can drop and drag a Leaflet pin, use device location, or enter coordinates manually. They confirm the point and address before reviewing the pickup request. Browser geolocation requires HTTPS or localhost. With `OPENROUTESERVICE_API_KEY` set, the customer-only `POST /api/pickup-address` accepts JSON `{ "lat": 23.8103, "lng": 90.4125 }` and returns `{ "address": "…" }` or `{ "address": null }` when there is no usable result. Manual and saved addresses work without the lookup.
+
 ## Workflows
 
 | Role | What the dashboard supports |

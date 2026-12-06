@@ -7,7 +7,7 @@ import {
 import { dashboard } from "./dashboard.js";
 import { database, databaseErrorMessage } from "../database/mongo.js";
 import { HttpError, readBody, requireCondition, requireRole } from "./http.js";
-import { emailConfigured, identifyWaste } from "./integrations.js";
+import { emailConfigured, identifyWaste, reversePickupAddress } from "./integrations.js";
 import { dispatchEmails, validCronAuthorization } from "./notifications.js";
 import {
   actionSchema, createPickup, getPickupImage, getPickupRoute, imageSchema,
@@ -18,7 +18,7 @@ import {
   redeemReward, respondToComplaint, reviewSchema, rewardSchema, saveProgram, verifyCollector, verifySchema,
 } from "./programs.js";
 import { report } from "./reports.js";
-import { availabilitySchema, id } from "./scheduling.js";
+import { availabilitySchema, coordinates, id } from "./scheduling.js";
 
 const json = (data, status = 200) => NextResponse.json(data, {
   status, headers: { "Cache-Control": "private, no-store" },
@@ -89,6 +89,10 @@ export async function handle(request, context) {
         return json({ ok: true });
       }
       if (method === "POST") {
+        if (section === "pickup-address") {
+          requireRole(user, "customer");
+          return json(await reversePickupAddress(await readBody(request, coordinates)));
+        }
         if (section === "pickups") {
           const result = await createPickup(connection, user, await readBody(request, pickupSchema));
           scheduleEmailDelivery(db);

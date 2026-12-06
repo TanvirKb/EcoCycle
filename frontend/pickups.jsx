@@ -5,7 +5,6 @@ import { CalendarDays, Camera, ClipboardList, MapPin, Navigation, Plus, ScanLine
 import { locate, LocationPicker, PickupMap } from "./map.jsx";
 import { ActionForm, api, Badge, DateSlot, displayDate, Empty, Field, localIso, Panel, Select } from "./ui.jsx";
 
-const blankPoint = { lat: "", lng: "" };
 const pendingStates = ["pending", "assigned", "accepted"];
 const collectorRouteStates = ["accepted", "on the way", "collected"];
 
@@ -20,10 +19,10 @@ function readImage(file) {
 
 export function PickupRequest({ data, mutate, onCreated, initialCategory }) {
   const { campaigns = [], categories, user, timeZone } = data;
-  const [point, setPoint] = useState(blankPoint);
+  const [location, setLocation] = useState(null);
   const [image, setImage] = useState(null);
   const [category, setCategory] = useState(initialCategory || "");
-  const [address, setAddress] = useState(user.address);
+  const [address, setAddress] = useState(user.address ?? "");
   const [analysis, setAnalysis] = useState(null);
   const [scanning, setScanning] = useState(false);
   const [reading, setReading] = useState(false);
@@ -36,6 +35,11 @@ export function PickupRequest({ data, mutate, onCreated, initialCategory }) {
     campaign.categoryId === (draft?.categoryId ?? category)
     && Date.parse(campaign.startsAt) <= now && Date.parse(campaign.endsAt) > now
   );
+
+  function changeAddress(next) {
+    setAddress(next);
+    setLocation(null);
+  }
 
   async function changeImage(event) {
     const input = event.currentTarget;
@@ -78,15 +82,13 @@ export function PickupRequest({ data, mutate, onCreated, initialCategory }) {
       setRequestError("Choose a future pickup time.");
       return;
     }
-    const pickupAddress = fields.get("address").trim();
-    if (pickupAddress.length < 5) {
-      setRequestError("Enter a pickup address with at least 5 characters.");
+    if (!location) {
+      setRequestError("Confirm the pickup location before reviewing your request.");
       return;
     }
     setDraft({
       categoryId: category, estimate: Number(fields.get("estimate")),
-      scheduledAt, address: pickupAddress, description: fields.get("description").trim(),
-      point: { lat: Number(point.lat), lng: Number(point.lng) }, image,
+      scheduledAt, ...location, description: fields.get("description").trim(), image,
     });
   }
 
@@ -122,13 +124,13 @@ export function PickupRequest({ data, mutate, onCreated, initialCategory }) {
       <Field label="Estimated quantity (kg)"><input name="estimate" type="number" min=".01" max="100000" step=".01" required /></Field>
       <DateSlot timeZone={timeZone} />
       {user.savedAddresses?.length > 0 && <Field label="Choose a saved address" full>
-        <Select defaultValue="" onChange={(event) => setAddress(event.target.value ? user.savedAddresses[Number(event.target.value)].address : user.address)}>
+        <Select defaultValue="" onChange={(event) => changeAddress(event.target.value ? user.savedAddresses[Number(event.target.value)].address : user.address)}>
           <option value="">Default pickup address</option>
           {user.savedAddresses.map(({ label }, index) => <option value={index} key={index}>{label}</option>)}
         </Select>
       </Field>}
-      <Field label="Pickup address" full><input name="address" value={address} onChange={(event) => setAddress(event.target.value)} minLength={5} maxLength={240} required /></Field>
-      <LocationPicker point={point} setPoint={setPoint} />
+      <Field label="Pickup address" full><input name="address" value={address} onChange={(event) => changeAddress(event.target.value)} minLength={5} maxLength={240} required /></Field>
+      <LocationPicker address={address} onAddressChange={changeAddress} confirmed={Boolean(location)} onConfirm={setLocation} />
       <Field label="Description" full><textarea name="description" rows="3" maxLength={1000} placeholder="Add instructions for the collector if needed" /></Field>
       <div className="upload-box full">
         <div className="row"><Camera size={20} /><strong>Waste photo (optional)</strong></div>
@@ -157,6 +159,7 @@ export function PickupRequest({ data, mutate, onCreated, initialCategory }) {
         <div><dt className="muted">Estimated quantity</dt><dd>{draft.estimate} kg</dd></div>
         <div><dt className="muted">Pickup date and time</dt><dd>{displayDate(draft.scheduledAt, timeZone)} · {timeZone}</dd></div>
         <div><dt className="muted">Pickup address</dt><dd>{draft.address}</dd></div>
+        <div><dt className="muted">Pickup coordinates</dt><dd>{draft.point.lat}, {draft.point.lng}</dd></div>
         {draft.description && <div><dt className="muted">Description</dt><dd>{draft.description}</dd></div>}
         {draft.image && <div><dt className="muted">Waste photo</dt><dd>Attached</dd></div>}
       </dl>
