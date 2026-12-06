@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { LocateFixed, MapPin } from "lucide-react";
-import { Field } from "./ui.jsx";
+import markerAsset from "leaflet/dist/images/marker-icon.png";
+import { api, Field } from "./ui.jsx";
 
 const dhaka = [23.8103, 90.4125];
+const markerUrl = typeof markerAsset === "string" ? markerAsset : markerAsset.src;
 
 export function locate() {
   return new Promise((resolve, reject) => {
@@ -14,7 +16,9 @@ export function locate() {
     }
     navigator.geolocation.getCurrentPosition(({ coords }) => {
       resolve({ lat: Number(coords.latitude.toFixed(6)), lng: Number(coords.longitude.toFixed(6)) });
-    }, () => reject(new Error("Unable to access your current location.")), { timeout: 10000 });
+    }, ({ code }) => reject(new Error(code === 1
+      ? "Location permission was denied."
+      : "Unable to access your current location.")), { timeout: 10000 });
   });
 }
 
@@ -26,29 +30,48 @@ export function PickupMap({ point, onSelect, routePath }) {
   useEffect(() => {
     let cancelled = false;
     let map;
+    let observer;
     async function setup() {
-      const { map: createMap, tileLayer, circleMarker, polyline } = await import("leaflet");
+      const { map: createMap, tileLayer, circleMarker, marker: createMarker, icon, polyline } = await import("leaflet");
       if (cancelled) return;
-      map = createMap(container.current).setView(dhaka, 12);
-      tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      const element = container.current;
+      map = createMap(element).setView(dhaka, 12);
+      let tileFailed = false;
+      const tiles = tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxZoom: 19,
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
-      }).addTo(map);
-      if (onSelect) {
-        map.on("click", (event) => {
-          const { lat, lng } = event.latlng.wrap();
-          onSelect({ lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) });
-        });
-      }
-      const marker = circleMarker(dhaka, {
+      });
+      tiles.on("loading", () => { tileFailed = false; });
+      tiles.on("tileerror", () => {
+        tileFailed = true;
+        setError("Some map tiles could not load.");
+      });
+      tiles.on("load", () => { if (!tileFailed) setError(""); }).addTo(map);
+      observer = new ResizeObserver(() => {
+        if (element.clientWidth && element.clientHeight) map.invalidateSize({ pan: false });
+      });
+      observer.observe(element);
+      const marker = onSelect ? createMarker(dhaka, {
+        draggable: true, autoPan: true, alt: "Pickup location marker",
+        icon: icon({ iconUrl: markerUrl, iconSize: [25, 41], iconAnchor: [12, 41] }),
+      }) : circleMarker(dhaka, {
         radius: 8, color: "white", fillColor: "#226345", fillOpacity: 1, weight: 2, interactive: false,
       });
+      if (onSelect) {
+        const updatePin = (position) => {
+          const { lat, lng } = position.wrap();
+          onSelect({ lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) });
+        };
+        map.on("click", ({ latlng }) => updatePin(latlng));
+        marker.on("dragend", () => updatePin(marker.getLatLng()));
+      }
       const route = polyline([], { color: "#226345", weight: 5, interactive: false }).addTo(map);
       setLayers({ map, marker, route });
     }
     setup().catch(() => { if (!cancelled) setError("The map could not load."); });
     return () => {
       cancelled = true;
+      observer?.disconnect();
       map?.remove();
     };
   }, [onSelect]);
@@ -67,33 +90,97 @@ export function PickupMap({ point, onSelect, routePath }) {
   }, [layers, lat, lng, routePath]);
 
   return <div className="map-frame">
-    {error && <p className="message error" role="alert">{error}</p>}
+    {error && <p className="message error" role="alert">{error}{onSelect && " You can still enter coordinates below."}</p>}
     <div ref={container} className="map-canvas" aria-label={onSelect ? "Select a pickup point on the map" : "Pickup location map"} />
   </div>;
 }
 
-export function LocationPicker({ point, setPoint }) {
+export function LocationPicker({ address, onAddressChange, confirmed, onConfirm }) {
+  const [point, setPoint] = useState({ lat: "", lng: "" });
   const [error, setError] = useState("");
-  const selected = point.lat !== "" && point.lng !== "" ? { lat: Number(point.lat), lng: Number(point.lng) } : null;
+  const [locating, setLocating] = useState(false);
+  const [lookup, setLookup] = useState(null);
+  const revision = useRef(0);
+  const lat = Number(point.lat);
+  const lng = Number(point.lng);
+  const valid = point.lat !== "" && point.lng !== "" && Number.isFinite(lat) && Number.isFinite(lng)
+    && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+  const selected = valid ? { lat, lng } : null;
+
+  const selectPoint = useCallback((next) => {
+    revision.current++;
+    setPoint(next);
+    setError("");
+    setLookup(null);
+    onConfirm(null);
+  }, [onConfirm]);
+
   async function currentLocation() {
+    const atStart = revision.current;
+    setLocating(true);
+    setError("");
     try {
-      setPoint(await locate());
-      setError("");
+      const next = await locate();
+      if (atStart === revision.current) selectPoint(next);
     } catch (failure) {
-      setError(failure.message);
+      if (atStart === revision.current) setError(`${failure.message} Choose a point on the map or enter coordinates.`);
+    } finally {
+      setLocating(false);
     }
   }
+
+  async function findAddress() {
+    const atStart = revision.current;
+    setLookup({ pending: true });
+    try {
+      const result = await api("pickup-address", "POST", selected);
+      if (atStart === revision.current) setLookup(result);
+    } catch {
+      if (atStart === revision.current) setLookup({ unavailable: true });
+    }
+  }
+
+  function confirmLocation() {
+    if (!selected) {
+      setError("Select a valid point. Latitude must be between −90 and 90 and longitude between −180 and 180.");
+      return;
+    }
+    const trimmedAddress = address.trim();
+    if (trimmedAddress.length < 5 || trimmedAddress.length > 240) {
+      setError("Enter a pickup address between 5 and 240 characters.");
+      return;
+    }
+    setError("");
+    onConfirm({ point: selected, address: trimmedAddress });
+  }
+
   return <div className="location-picker full">
     <div className="row between">
       <span className="row"><MapPin size={18} /> <strong>Pickup point</strong></span>
-      <button className="button small" type="button" onClick={currentLocation}><LocateFixed size={16} /> Use my location</button>
+      <button className="button small" type="button" disabled={locating} onClick={currentLocation}>
+        <LocateFixed size={16} /> {locating ? "Finding location…" : "Use my location"}
+      </button>
     </div>
-    <p className="muted">Click the map to pin the pickup location.</p>
-    <PickupMap point={selected} onSelect={setPoint} />
+    <p className="muted">Click the map to choose a pickup point, drag the marker to adjust it, or enter coordinates below.</p>
+    <PickupMap point={selected} onSelect={selectPoint} />
     <div className="form-grid">
-      <Field label="Latitude"><input type="number" value={point.lat} onChange={(event) => setPoint({ ...point, lat: event.target.value })} step="any" min="-90" max="90" required /></Field>
-      <Field label="Longitude"><input type="number" value={point.lng} onChange={(event) => setPoint({ ...point, lng: event.target.value })} step="any" min="-180" max="180" required /></Field>
+      <Field label="Latitude"><input type="number" value={point.lat} onChange={(event) => selectPoint({ ...point, lat: event.target.value })} step="any" min="-90" max="90" /></Field>
+      <Field label="Longitude"><input type="number" value={point.lng} onChange={(event) => selectPoint({ ...point, lng: event.target.value })} step="any" min="-180" max="180" /></Field>
     </div>
+    <div className="row">
+      <button className="button small" type="button" disabled={!valid || locating || lookup?.pending} onClick={findAddress}>
+        {lookup?.pending ? "Looking up address…" : "Find address from pin"}
+      </button>
+      <button className="button small primary" type="button" disabled={locating || confirmed} onClick={confirmLocation}>Confirm Location</button>
+    </div>
+    {lookup?.address && <div className="row">
+      <span role="status">Suggested address from OpenRouteService · {lookup.address}</span>
+      <button className="button small" type="button" onClick={() => onAddressChange(lookup.address)}>Use suggested address</button>
+    </div>}
+    {lookup && !lookup.pending && !lookup.address && <p className="muted" role="status">
+      {lookup.unavailable ? "Address lookup is unavailable." : "No address was found for this pin."} You can enter the pickup address manually.
+    </p>}
+    {confirmed && <p role="status">Location confirmed · {address.trim()}</p>}
     {error && <p className="message error" role="alert">{error}</p>}
   </div>;
 }

@@ -19,6 +19,20 @@ const routeService = "OpenRouteService";
 const routeHost = "https://api.openrouteservice.org";
 const toCoordinates = ({ lat, lng }) => [lng, lat];
 
+export async function reversePickupAddress({ lat, lng }) {
+  const key = process.env.OPENROUTESERVICE_API_KEY;
+  requireCondition(key, 503, "Address lookup is unavailable.");
+  const query = new URLSearchParams({
+    api_key: key, "point.lat": String(lat), "point.lon": String(lng), size: "1",
+  });
+  const response = await serviceRequest(`${routeHost}/geocode/reverse?${query}`, {}, routeService);
+  const result = await response.json().catch(() => null);
+  requireCondition(Array.isArray(result?.features), 502, "Address lookup returned an invalid response.");
+  const label = result.features[0]?.properties?.label;
+  const address = typeof label === "string" ? label.trim() : "";
+  return { address: address.length >= 5 && address.length <= 240 ? address : null };
+}
+
 async function geocode(address, destination, key) {
   const query = new URLSearchParams({
     api_key: key, text: address, size: "1",
