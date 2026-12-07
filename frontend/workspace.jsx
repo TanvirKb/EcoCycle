@@ -8,7 +8,8 @@ import {
 import AuthScreen from "./auth-screen.jsx";
 import { Accounts, Complaints } from "./administration.jsx";
 import { Overview, Reports } from "./overview.jsx";
-import { PickupList, PickupRequest } from "./pickups.jsx";
+import PickupRequest from "./pickup-request.jsx";
+import { PickupList } from "./pickups.jsx";
 import { Campaigns, Directory, ProgramManager, Rewards } from "./programs.jsx";
 import Profile, { Availability } from "./profile.jsx";
 import { api, Brand } from "./ui.jsx";
@@ -134,20 +135,37 @@ export default function Workspace() {
   const account = data?.user || user;
   const admin = account.role === "admin";
   const customer = account.role === "customer";
-  let content;
-  if (data) {
-    if (screen === "home") content = <Overview data={data} mutate={mutate} go={go} onNew={onNew} />;
-    if (screen === "pickups") content = <PickupList data={data} mutate={mutate} onNew={onNew} />;
-    if (screen === "availability" && account.role === "collector") content = <Availability user={account} timeZone={data.timeZone} mutate={mutate} />;
-    if (screen === "request") content = <PickupRequest key={initialCategory} initialCategory={initialCategory} data={data} mutate={mutate} onCreated={() => go("pickups")} />;
-    if (screen === "profile") content = <Profile data={data} mutate={mutate} />;
-    if (screen === "collectors") content = <Directory data={data} />;
-    if (screen === "accounts") content = <Accounts data={data} mutate={mutate} />;
-    if (screen === "complaints") content = <Complaints data={data} mutate={mutate} />;
-    if (screen === "reports") content = <Reports data={data} />;
-    if (screen === "rewards" && !admin) content = <Rewards data={data} mutate={mutate} />;
-    if (screen === "campaigns" && !admin) content = <Campaigns data={data} onRequest={onNew} />;
-    if (admin && ["categories", "campaigns", "rewards"].includes(screen)) content = <ProgramManager key={screen} type={screen} data={data} mutate={mutate} />;
+  function renderScreen() {
+    if (!data) return null;
+    if (admin && ["categories", "campaigns", "rewards"].includes(screen)) {
+      return <ProgramManager key={screen} type={screen} data={data} mutate={mutate} />;
+    }
+    switch (screen) {
+      case "home":
+        return <Overview data={data} mutate={mutate} go={go} onNew={onNew} />;
+      case "pickups":
+        return <PickupList data={data} mutate={mutate} onNew={onNew} />;
+      case "availability":
+        return account.role === "collector" && <Availability user={account} timeZone={data.timeZone} mutate={mutate} />;
+      case "request":
+        return <PickupRequest key={initialCategory} initialCategory={initialCategory} data={data} mutate={mutate} onCreated={() => go("pickups")} />;
+      case "profile":
+        return <Profile data={data} mutate={mutate} />;
+      case "collectors":
+        return <Directory data={data} />;
+      case "accounts":
+        return <Accounts data={data} mutate={mutate} />;
+      case "complaints":
+        return <Complaints data={data} mutate={mutate} />;
+      case "reports":
+        return <Reports data={data} />;
+      case "rewards":
+        return <Rewards data={data} mutate={mutate} />;
+      case "campaigns":
+        return <Campaigns data={data} onRequest={onNew} />;
+      default:
+        return null;
+    }
   }
 
   return <div className="shell">
@@ -178,7 +196,7 @@ export default function Workspace() {
         </div>
       </header>
       <main className="dashboard-content">
-        {content || (notice?.error
+        {renderScreen() || (notice?.error
           ? <button className="button" disabled={refreshing} onClick={reloadDashboard}>Retry dashboard</button>
           : <p className="row muted"><LoaderCircle className="spin" size={19} /> Loading dashboard…</p>)}
       </main>

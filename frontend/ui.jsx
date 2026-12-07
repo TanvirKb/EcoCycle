@@ -62,7 +62,11 @@ export function ActionForm({ children, onSubmit, label, className = "form-grid" 
   </form>;
 }
 
-export const asObject = (form) => Object.fromEntries(form);
+export const pickupSlots = Array.from({ length: 48 }, (_, index) => {
+  const hour = String(Math.floor(index / 2)).padStart(2, "0");
+  return `${hour}:${index % 2 ? "30" : "00"}`;
+});
+
 export const displayDate = (value, timeZone) => new Intl.DateTimeFormat("en-GB", {
   dateStyle: "medium", timeStyle: "short", timeZone,
 }).format(new Date(value));
@@ -76,9 +80,10 @@ function offsetAt(date, timeZone) {
 
 export function localIso(value, timeZone) {
   const input = value.length === 10 ? `${value}T00:00` : value;
-  const provisional = new Date(`${input}:00Z`);
-  const offset = offsetAt(provisional, timeZone);
-  return new Date(`${input}:00${offsetAt(new Date(`${input}:00${offset}`), timeZone)}`).toISOString();
+  const localTime = `${input}:00`;
+  const firstOffset = offsetAt(new Date(`${localTime}Z`), timeZone);
+  const offset = offsetAt(new Date(localTime + firstOffset), timeZone);
+  return new Date(localTime + offset).toISOString();
 }
 
 export function localInput(value, timeZone) {
@@ -90,16 +95,12 @@ export function localInput(value, timeZone) {
 }
 
 export function DateSlot({ timeZone, dayName = "day", timeName = "slot" }) {
-  const slots = Array.from({ length: 48 }, (_, index) => {
-    const hour = String(Math.floor(index / 2)).padStart(2, "0");
-    return `${hour}:${index % 2 ? "30" : "00"}`;
-  });
   return <>
     <Field label="Pickup date"><input name={dayName} type="date" min={localInput(new Date(), timeZone).slice(0, 10)} required /></Field>
     <Field label="Time slot" hint={timeZone}>
       <Select name={timeName} defaultValue="" required>
         <option value="" disabled>Choose a time</option>
-        {slots.map((slot) => <option key={slot}>{slot}</option>)}
+        {pickupSlots.map((slot) => <option key={slot}>{slot}</option>)}
       </Select>
     </Field>
   </>;

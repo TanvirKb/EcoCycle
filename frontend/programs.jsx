@@ -73,24 +73,34 @@ const schemas = {
 
 function ProgramEditor({ type, item, data, onSave }) {
   const { timeZone, categories } = data;
-  return <ActionForm label={item ? "Save changes" : `Create ${schemas[type].singular}`} onSubmit={(form) => {
-    const values = type === "categories" ? {
-      name: form.get("name"), pointsPerKg: Number(form.get("points")), active: form.has("active"), recyclable: form.has("recyclable"),
-    } : {
-      title: form.get("name"), description: form.get("description"),
-      ...(type === "rewards" ? { points: Number(form.get("points")), active: form.has("active") } : {
-        categoryId: form.get("categoryId"), bonus: Number(form.get("points")),
-        startsAt: localIso(form.get("start"), timeZone), endsAt: localIso(form.get("end"), timeZone),
-      }),
-    };
-    return onSave(values);
-  }}>
-    <Field label={type === "categories" ? "Category name" : "Title"} full><input name="name" required minLength={2} maxLength={80} defaultValue={item?.name || item?.title} /></Field>
-    {type !== "categories" && <Field label="Description" full><textarea name="description" rows="2" maxLength={1000} defaultValue={item?.description} /></Field>}
-    <Field label={type === "categories" ? "Points per kg" : type === "campaigns" ? "Bonus points" : "Points required"}>
+  const isCategory = type === "categories";
+  const isCampaign = type === "campaigns";
+
+  function save(form) {
+    const name = form.get("name");
+    const points = Number(form.get("points"));
+    const active = form.has("active");
+    if (isCategory) {
+      return onSave({ name, pointsPerKg: points, active, recyclable: form.has("recyclable") });
+    }
+    const description = form.get("description");
+    if (isCampaign) {
+      return onSave({
+        title: name, description, categoryId: form.get("categoryId"), bonus: points,
+        startsAt: localIso(form.get("start"), timeZone),
+        endsAt: localIso(form.get("end"), timeZone),
+      });
+    }
+    return onSave({ title: name, description, points, active });
+  }
+
+  return <ActionForm label={item ? "Save changes" : `Create ${schemas[type].singular}`} onSubmit={save}>
+    <Field label={isCategory ? "Category name" : "Title"} full><input name="name" required minLength={2} maxLength={80} defaultValue={item?.name || item?.title} /></Field>
+    {!isCategory && <Field label="Description" full><textarea name="description" rows="2" maxLength={1000} defaultValue={item?.description} /></Field>}
+    <Field label={isCategory ? "Points per kg" : isCampaign ? "Bonus points" : "Points required"}>
       <input name="points" type="number" min={type === "rewards" ? 1 : 0} max="100000" step="1" required defaultValue={item?.pointsPerKg ?? item?.bonus ?? item?.points ?? 0} />
     </Field>
-    {type === "campaigns" ? <>
+    {isCampaign ? <>
       <Field label="Eligible waste category"><Select name="categoryId" defaultValue={item?.categoryId || ""} required>
         <option value="" disabled>Select a category</option>{categories.map(({ _id, name }) => <option key={_id} value={_id}>{name}</option>)}
       </Select></Field>
@@ -98,7 +108,7 @@ function ProgramEditor({ type, item, data, onSave }) {
       <Field label="Ends" hint={timeZone}><input type="datetime-local" name="end" defaultValue={item ? localInput(item.endsAt, timeZone) : ""} required /></Field>
     </> : <div className="row">
       <label className="checkbox"><input type="checkbox" name="active" defaultChecked={item?.active ?? true} /> Active</label>
-      {type === "categories" && <label className="checkbox"><input type="checkbox" name="recyclable" defaultChecked={item?.recyclable ?? true} /> Recyclable</label>}
+      {isCategory && <label className="checkbox"><input type="checkbox" name="recyclable" defaultChecked={item?.recyclable ?? true} /> Recyclable</label>}
     </div>}
   </ActionForm>;
 }

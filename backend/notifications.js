@@ -5,11 +5,12 @@ import { timeZone } from "./scheduling.js";
 const dateFormat = new Intl.DateTimeFormat("en-GB", {
   timeZone, dateStyle: "medium", timeStyle: "short",
 });
+const customerEvents = ["requested", "accepted", "rescheduled", "cancelled", "completed"];
+const collectorEvents = ["assigned", "rescheduled", "cancelled"];
+const cancelReminderEvents = ["rescheduled", "cancelled", "collected", "completed"];
 
 export async function queuePickupEmails(db, pickup, event, session) {
   const outbox = db.collection("outbox");
-  const customerEvents = ["requested", "accepted", "rescheduled", "cancelled", "completed"];
-  const collectorEvents = ["assigned", "rescheduled", "cancelled"];
   const emails = [];
   if (customerEvents.includes(event)) emails.push({ to: pickup.customerEmail, event });
   if (pickup.collectorEmail && collectorEvents.includes(event)) emails.push({
@@ -22,7 +23,7 @@ export async function queuePickupEmails(db, pickup, event, session) {
     }
   }
 
-  if (["rescheduled", "cancelled", "collected", "completed"].includes(event)) {
+  if (cancelReminderEvents.includes(event)) {
     await outbox.updateMany({ pickupId: pickup._id, event: "reminder", state: { $in: ["queued", "sending"] } },
       { $set: { state: "cancelled" } }, { session });
   }

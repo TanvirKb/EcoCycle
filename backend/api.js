@@ -73,74 +73,19 @@ export async function handle(request, context) {
     if (section === "session" && path.length === 1 && method === "GET") return json({ user: user ? publicUser(user) : null });
     requireCondition(user, 401, "Sign in to continue.");
 
-    if (path.length === 1) {
-      if (section === "dashboard" && method === "GET") return json(await dashboard(db, user));
-      if (section === "report" && method === "GET") return json(await report(db, user, request.nextUrl.searchParams));
-      if (section === "profile" && method === "PATCH") {
-        requireRole(user, "customer", "collector");
-        const data = await readBody(request, profileSchema[user.role]);
-        await db.collection("users").updateOne({ _id: user._id }, { $set: data });
-        return json({ ok: true });
-      }
-      if (section === "availability" && method === "PATCH") {
-        requireRole(user, "collector");
-        const data = await readBody(request, availabilitySchema);
-        await db.collection("users").updateOne({ _id: user._id }, { $set: data });
-        return json({ ok: true });
-      }
-      if (method === "POST") {
-        if (section === "pickup-address") {
-          requireRole(user, "customer");
-          return json(await reversePickupAddress(await readBody(request, coordinates)));
-        }
-        if (section === "pickups") {
-          const result = await createPickup(connection, user, await readBody(request, pickupSchema));
-          scheduleEmailDelivery(db);
-          return json(result, 201);
-        }
-        if (section === "complaints") return json(await createComplaint(db, user, await readBody(request, complaintSchema)), 201);
-        if (section === "reviews") return json(await createReview(db, user, await readBody(request, reviewSchema)), 201);
-        if (section === "waste-suggestion" || section === "vision") {
-          requireRole(user, "customer");
-          const { image } = await readBody(request, z.object({ image: imageSchema }));
-          const categories = await db.collection("categories").find({ active: true }, { projection: { name: 1 } }).toArray();
-          return json(await identifyWaste(image, categories));
-        }
-        if (programTypes.includes(section)) {
-          return json(await saveProgram(db, user, section, await readBody(request, programSchemas[section])), 201);
-        }
-      }
+    let response;
+    switch (path.length) {
+      case 1:
+        response = await handleTopLevelRequest(request, connection, user, section);
+        break;
+      case 2:
+        if (method === "PATCH") response = await updateResource(request, connection, user, section, item);
+        break;
+      case 3:
+        response = await handleResourceAction(request, connection, user, section, item, subroute);
+        break;
     }
-
-    if (path.length === 2 && method === "PATCH") {
-      const itemId = checkedId(item);
-      if (section === "pickups") {
-        const result = await updatePickup(connection, user, itemId, await readBody(request, actionSchema));
-        scheduleEmailDelivery(db);
-        return json(result);
-      }
-      if (section === "collectors") {
-        const { status } = await readBody(request, verifySchema);
-        return json(await verifyCollector(db, user, itemId, status));
-      }
-      if (section === "complaints") {
-        return json(await respondToComplaint(db, user, itemId, await readBody(request, complaintResponseSchema)));
-      }
-      if (programTypes.includes(section)) {
-        return json(await saveProgram(db, user, section, await readBody(request, programSchemas[section]), itemId));
-      }
-    }
-    if (path.length === 3 && section === "pickups") {
-      if (subroute === "image" && method === "GET") return await getPickupImage(db, user, checkedId(item));
-      if (subroute === "route" && method === "POST") {
-        const { origin } = await readBody(request, routeSchema);
-        return json(await getPickupRoute(db, user, checkedId(item), origin));
-      }
-    }
-    if (path.length === 3 && section === "rewards" && subroute === "redeem" && method === "POST") {
-      return json(await redeemReward(connection, user, checkedId(item)));
-    }
-    return json({ error: "Endpoint not found." }, 404);
+    return response ?? json({ error: "Endpoint not found." }, 404);
   } catch (error) {
     if (error instanceof HttpError) return json({ error: error.message }, error.status);
     if (error.code === 11000) return json({
@@ -150,6 +95,82 @@ export async function handle(request, context) {
     if (databaseError) return json({ error: databaseError }, 503);
     console.error("EcoCycle request failed", { name: error.name, code: error.code });
     return json({ error: "Request failed. Please try again." }, 500);
+  }
+}
+
+async function handleTopLevelRequest(request, connection, user, section) {
+  const { db } = connection;
+  const { method } = request;
+  if (section === "dashboard" && method === "GET") return json(await dashboard(db, user));
+  if (section === "report" && method === "GET") return json(await report(db, user, request.nextUrl.searchParams));
+  if (section === "profile" && method === "PATCH") {
+    requireRole(user, "customer", "collector");
+    const data = await readBody(request, profileSchema[user.role]);
+    await db.collection("users").updateOne({ _id: user._id }, { $set: data });
+    return json({ ok: true });
+  }
+  if (section === "availability" && method === "PATCH") {
+    requireRole(user, "collector");
+    const data = await readBody(request, availabilitySchema);
+    await db.collection("users").updateOne({ _id: user._id }, { $set: data });
+    return json({ ok: true });
+  }
+  if (method === "POST") {
+    if (section === "pickup-address") {
+      requireRole(user, "customer");
+      return json(await reversePickupAddress(await readBody(request, coordinates)));
+    }
+    if (section === "pickups") {
+      const result = await createPickup(connection, user, await readBody(request, pickupSchema));
+      scheduleEmailDelivery(db);
+      return json(result, 201);
+    }
+    if (section === "complaints") return json(await createComplaint(db, user, await readBody(request, complaintSchema)), 201);
+    if (section === "reviews") return json(await createReview(db, user, await readBody(request, reviewSchema)), 201);
+    if (section === "waste-suggestion" || section === "vision") {
+      requireRole(user, "customer");
+      const { image } = await readBody(request, z.object({ image: imageSchema }));
+      const categories = await db.collection("categories").find({ active: true }, { projection: { name: 1 } }).toArray();
+      return json(await identifyWaste(image, categories));
+    }
+    if (programTypes.includes(section)) {
+      return json(await saveProgram(db, user, section, await readBody(request, programSchemas[section])), 201);
+    }
+  }
+}
+
+async function updateResource(request, connection, user, section, item) {
+  const { db } = connection;
+  const itemId = checkedId(item);
+  if (section === "pickups") {
+    const result = await updatePickup(connection, user, itemId, await readBody(request, actionSchema));
+    scheduleEmailDelivery(db);
+    return json(result);
+  }
+  if (section === "collectors") {
+    const { status } = await readBody(request, verifySchema);
+    return json(await verifyCollector(db, user, itemId, status));
+  }
+  if (section === "complaints") {
+    return json(await respondToComplaint(db, user, itemId, await readBody(request, complaintResponseSchema)));
+  }
+  if (programTypes.includes(section)) {
+    return json(await saveProgram(db, user, section, await readBody(request, programSchemas[section]), itemId));
+  }
+}
+
+async function handleResourceAction(request, connection, user, section, item, subroute) {
+  const { db } = connection;
+  const { method } = request;
+  if (section === "pickups") {
+    if (subroute === "image" && method === "GET") return await getPickupImage(db, user, checkedId(item));
+    if (subroute === "route" && method === "POST") {
+      const { origin } = await readBody(request, routeSchema);
+      return json(await getPickupRoute(db, user, checkedId(item), origin));
+    }
+  }
+  if (section === "rewards" && subroute === "redeem" && method === "POST") {
+    return json(await redeemReward(connection, user, checkedId(item)));
   }
 }
 

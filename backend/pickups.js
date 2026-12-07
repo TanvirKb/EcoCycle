@@ -103,12 +103,13 @@ function pointsForWeight(quantity, pointsPerKg) {
 }
 
 async function collectionDetails(db, session, quantities, notes) {
-  const unique = new Set(quantities.map(({ categoryId }) => categoryId));
-  requireCondition(unique.size === quantities.length, 400, "Enter each waste category once.");
-  const categories = await db.collection("categories").find({ _id: { $in: [...unique] } }, { session }).toArray();
-  requireCondition(categories.length === unique.size, 400, "Choose valid waste categories.");
+  const categoryIds = quantities.map(({ categoryId }) => categoryId);
+  requireCondition(new Set(categoryIds).size === categoryIds.length, 400, "Enter each waste category once.");
+  const categories = await db.collection("categories").find({ _id: { $in: categoryIds } }, { session }).toArray();
+  requireCondition(categories.length === categoryIds.length, 400, "Choose valid waste categories.");
+  const categoriesById = new Map(categories.map((category) => [category._id, category]));
   const entries = quantities.map(({ categoryId, quantity }) => {
-    const category = categories.find(({ _id }) => _id === categoryId);
+    const category = categoriesById.get(categoryId);
     return {
       categoryId, name: category.name, quantity,
       points: category.active && category.recyclable ? pointsForWeight(quantity, category.pointsPerKg) : 0,

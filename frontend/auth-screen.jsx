@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { CalendarDays, Leaf, LoaderCircle, PackageCheck, Recycle, Truck } from "lucide-react";
-import { api, asObject, Brand, Field, Select } from "./ui.jsx";
+import { api, Brand, Field, Select } from "./ui.jsx";
 
 export default function AuthScreen({ onAuth }) {
   const [mode, setMode] = useState("login");
@@ -11,12 +11,17 @@ export default function AuthScreen({ onAuth }) {
   const [error, setError] = useState("");
   const registering = mode === "register";
 
+  function changeMode(nextMode) {
+    setMode(nextMode);
+    setError("");
+  }
+
   async function submit(event) {
     event.preventDefault();
     setBusy(true);
     setError("");
     try {
-      const { user } = await api(mode, "POST", asObject(new FormData(event.currentTarget)));
+      const { user } = await api(mode, "POST", Object.fromEntries(new FormData(event.currentTarget)));
       onAuth(user);
     } catch (failure) {
       setError(failure.message);
@@ -40,8 +45,8 @@ export default function AuthScreen({ onAuth }) {
     <section className="auth-access">
       <div className="auth-card">
         <div className="auth-tabs" aria-label="Account action">
-          <button type="button" className={mode === "login" ? "selected" : ""} onClick={() => { setMode("login"); setError(""); }}>Sign in</button>
-          <button type="button" className={registering ? "selected" : ""} onClick={() => { setMode("register"); setError(""); }}>Create account</button>
+          <button type="button" className={registering ? "" : "selected"} onClick={() => changeMode("login")}>Sign in</button>
+          <button type="button" className={registering ? "selected" : ""} onClick={() => changeMode("register")}>Create account</button>
         </div>
         <h2>{registering ? "Create your account" : "Welcome back"}</h2>
         <p className="muted">{registering ? "Choose how you’ll use EcoCycle." : "Sign in to open your EcoCycle dashboard."}</p>
