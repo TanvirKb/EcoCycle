@@ -8,6 +8,11 @@ import { api, Field } from "./ui.jsx";
 const dhaka = [23.8103, 90.4125];
 const markerUrl = typeof markerAsset === "string" ? markerAsset : markerAsset.src;
 
+export function isMapPoint(point) {
+  const { lat, lng } = point ?? {};
+  return Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+}
+
 export function locate() {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) {
@@ -66,7 +71,10 @@ export function PickupMap({ point, onSelect, routePath }) {
         marker.on("dragend", () => updatePin(marker.getLatLng()));
       }
       const route = polyline([], { color: "#226345", weight: 5, interactive: false }).addTo(map);
-      setLayers({ map, marker, route });
+      const routeStart = circleMarker(dhaka, {
+        radius: 7, color: "white", fillColor: "#24558c", fillOpacity: 1, weight: 2, interactive: false,
+      });
+      setLayers({ map, marker, route, routeStart });
     }
     setup().catch(() => { if (!cancelled) setError("The map could not load."); });
     return () => {
@@ -80,13 +88,20 @@ export function PickupMap({ point, onSelect, routePath }) {
   const lng = point?.lng;
   useEffect(() => {
     if (!layers) return;
-    const { map, marker, route } = layers;
-    const hasPoint = Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+    const { map, marker, route, routeStart } = layers;
+    const hasPoint = isMapPoint({ lat, lng });
     if (hasPoint) marker.setLatLng([lat, lng]).addTo(map);
     else marker.remove();
     route.setLatLngs(routePath || []);
-    if (routePath?.length) map.fitBounds(route.getBounds(), { padding: [20, 20], maxZoom: 17 });
-    else if (hasPoint) map.panTo([lat, lng]);
+    if (routePath?.length) {
+      routeStart.setLatLng(routePath[0]).addTo(map);
+      const bounds = route.getBounds();
+      if (hasPoint) bounds.extend([lat, lng]);
+      map.fitBounds(bounds, { padding: [20, 20], maxZoom: 17 });
+    } else {
+      routeStart.remove();
+      if (hasPoint) map.panTo([lat, lng]);
+    }
   }, [layers, lat, lng, routePath]);
 
   return <div className="map-frame">

@@ -26,6 +26,8 @@ Pickup changes queue emails in Atlas and trigger a delivery attempt when SendGri
 
 Customers can drop and drag a Leaflet pin, use device location, or enter coordinates manually. They confirm the point and address before reviewing the pickup request. Browser geolocation requires HTTPS or localhost. With `OPENROUTESERVICE_API_KEY` set, the customer-only `POST /api/pickup-address` accepts JSON `{ "lat": 23.8103, "lng": 90.4125 }` and returns `{ "address": "…" }` or `{ "address": null }` when there is no usable result. Manual and saved addresses work without the lookup.
 
+Approved collectors can open **Driving route** from an accepted pickup, including one that is on the way or already collected. They can start from browser geolocation, an address, or entered coordinates. **Recalculate route** repeats the last request and refreshes geolocation if it was used. The existing `POST /api/pickups/:id/route` accepts JSON with `origin` as an address or a numeric `{ "lat": 23.8103, "lng": 90.4125 }` object. It reads the destination from the pickup and returns `distanceMeters`, `durationSeconds`, `path` in Leaflet latitude–longitude order, and `steps` when supplied by OpenRouteService. Configure the server-side `OPENROUTESERVICE_API_KEY` to enable this endpoint.
+
 ## Workflows
 
 | Role | What the dashboard supports |
