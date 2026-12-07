@@ -45,7 +45,9 @@ The three parts run as one Next.js app. The browser calls `/api` on the same sit
 | Path | Contents |
 | --- | --- |
 | `frontend/` | Browser screens and styles. `workspace.jsx` switches between dashboards, `auth-screen.jsx` handles sign-in, and `ui.jsx` contains shared controls. |
-| `frontend/pickups.jsx`, `map.jsx`, `profile.jsx` | Pickup forms and tracking, map and route controls, and user profiles. |
+| `frontend/pickup-request.jsx` | Customer pickup form and confirmation. |
+| `frontend/pickups.jsx`, `route-planner.jsx`, `map.jsx` | Pickup lists and status actions, collector driving directions, and shared Leaflet maps. |
+| `frontend/profile.jsx` | User profiles and collector availability. |
 | `frontend/overview.jsx`, `programs.jsx`, `administration.jsx`, `styles.css` | Dashboard and reports, recycling programs, applications and complaints, and shared styles. |
 | `backend/` | Server logic. `api.js` routes requests, `auth.js` manages passwords and sessions, `http.js` validates requests, and `scheduling.js` handles time slots. |
 | `backend/pickups.js`, `programs.js`, `dashboard.js`, `reports.js` | Pickup status and points, campaigns and rewards, dashboard data, and analytics. |
@@ -53,6 +55,8 @@ The three parts run as one Next.js app. The browser calls `/api` on the same sit
 | `database/mongo.js`, `seed.js` | Atlas connection and indexes, plus setup for the admin and starter categories. |
 | `app/` | Next.js entry points for the layout, home page, and API. |
 | Root configuration | `.env.example` lists settings, `.gitignore` excludes local files, and the package and build configs define dependencies and commands. |
+
+To trace a pickup request, start with `frontend/pickup-request.jsx`, follow the request through `backend/api.js`, and open `backend/pickups.js` to see what gets stored and how its status changes. Run the automated checks with `node --test`.
 
 MongoDB stores users, sessions, pickups and their status history, private pickup images, categories, campaigns, rewards, the points ledger, complaints, reviews, and queued emails. Pickup completion commits its status and point award together. Reward redemption commits its balance deduction and ledger entry together.
 

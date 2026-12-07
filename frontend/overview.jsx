@@ -14,17 +14,17 @@ function Metric({ icon: Icon, label, value }) {
   </article>;
 }
 
-function pickupCounts(data) {
-  const count = (states) => data.pickups.filter(({ status }) => states.includes(status)).length;
+function pickupCounts(pickups) {
+  const openStatuses = ["pending", "assigned", "accepted", "on the way", "collected"];
   return {
-    open: count(["pending", "assigned", "accepted", "on the way", "collected"]),
-    completed: count(["completed"]),
+    open: pickups.filter(({ status }) => openStatuses.includes(status)).length,
+    completed: pickups.filter(({ status }) => status === "completed").length,
   };
 }
 
 export function Overview({ data, mutate, go, onNew }) {
   const { user, pickups, timeZone, summary } = data;
-  const { open, completed } = pickupCounts(data);
+  const { open, completed } = pickupCounts(pickups);
   const customer = user.role === "customer";
   const collector = user.role === "collector";
   const upcoming = !collector && pickups.find((pickup) => new Date(pickup.scheduledAt) > new Date() && ["pending", "assigned", "accepted"].includes(pickup.status));
@@ -66,10 +66,9 @@ export function Overview({ data, mutate, go, onNew }) {
 }
 
 export function Reports({ data }) {
-  const [report, setReport] = useState(data.summary);
-  const [filtered, setFiltered] = useState(false);
+  const [filteredReport, setFilteredReport] = useState(null);
   const [error, setError] = useState("");
-  const { counts, waste, customers, collectors, rating, points } = filtered ? report : data.summary;
+  const { counts, waste, customers, collectors, rating, points } = filteredReport ?? data.summary;
   const admin = data.user.role === "admin";
   const maximum = Math.max(...waste.map(({ kilograms }) => kilograms), 1);
   const totalWaste = waste.reduce((sum, item) => sum + item.kilograms, 0);
@@ -85,8 +84,8 @@ export function Reports({ data }) {
         end.setUTCDate(end.getUTCDate() + 1);
         query.set("to", localIso(end.toISOString().slice(0, 10), data.timeZone));
       }
-      setReport(await api(`report?${query}`));
-      setFiltered(Boolean(from || to));
+      const result = await api(`report?${query}`);
+      setFilteredReport(from || to ? result : null);
     } catch (failure) {
       setError(failure.message);
     }

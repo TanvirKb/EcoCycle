@@ -116,11 +116,9 @@ export function LocationPicker({ address, onAddressChange, confirmed, onConfirm 
   const [locating, setLocating] = useState(false);
   const [lookup, setLookup] = useState(null);
   const revision = useRef(0);
-  const lat = Number(point.lat);
-  const lng = Number(point.lng);
-  const valid = point.lat !== "" && point.lng !== "" && Number.isFinite(lat) && Number.isFinite(lng)
-    && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
-  const selected = valid ? { lat, lng } : null;
+  const coordinates = { lat: Number(point.lat), lng: Number(point.lng) };
+  const hasCoordinates = point.lat !== "" && point.lng !== "";
+  const selected = hasCoordinates && isMapPoint(coordinates) ? coordinates : null;
 
   const selectPoint = useCallback((next) => {
     revision.current++;
@@ -183,7 +181,7 @@ export function LocationPicker({ address, onAddressChange, confirmed, onConfirm 
       <Field label="Longitude"><input type="number" value={point.lng} onChange={(event) => selectPoint({ ...point, lng: event.target.value })} step="any" min="-180" max="180" /></Field>
     </div>
     <div className="row">
-      <button className="button small" type="button" disabled={!valid || locating || lookup?.pending} onClick={findAddress}>
+      <button className="button small" type="button" disabled={!selected || locating || lookup?.pending} onClick={findAddress}>
         {lookup?.pending ? "Looking up address…" : "Find address from pin"}
       </button>
       <button className="button small primary" type="button" disabled={locating || confirmed} onClick={confirmLocation}>Confirm Location</button>

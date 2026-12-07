@@ -22,12 +22,10 @@ export function databaseErrorMessage(error) {
 }
 
 export function database() {
-  if (!connection) {
-    connection = connect().catch((error) => {
-      connection = undefined;
-      throw error;
-    });
-  }
+  connection ??= connect().catch((error) => {
+    connection = undefined;
+    throw error;
+  });
   return connection;
 }
 

@@ -6,6 +6,8 @@ import { requireCondition } from "./http.js";
 const deriveKey = promisify(scrypt);
 const lifetimeSeconds = 60 * 60 * 24 * 7;
 const digest = (token) => createHash("sha256").update(token).digest("hex");
+// Run the same password derivation when an email has no account.
+const missingPasswordHash = `${"0".repeat(32)}:${"0".repeat(128)}`;
 export const sessionCookie = "ecocycle_session";
 export const cookieOptions = {
   httpOnly: true,
@@ -46,7 +48,7 @@ export async function hashPassword(value) {
 }
 
 async function verifyPassword(value, stored) {
-  const [salt, expected] = (stored || `${"0".repeat(32)}:${"0".repeat(128)}`).split(":");
+  const [salt, expected] = (stored || missingPasswordHash).split(":");
   const actual = await deriveKey(value, salt, 64);
   return timingSafeEqual(actual, Buffer.from(expected, "hex")) && Boolean(stored);
 }
@@ -57,11 +59,12 @@ export function publicUser(user) {
 }
 
 export async function register(db, { password: value, ...data }) {
+  const { role } = data;
   const user = {
     _id: randomUUID(), ...data, passwordHash: await hashPassword(value),
-    status: data.role === "collector" ? "pending" : "active",
+    status: role === "collector" ? "pending" : "active",
     createdAt: new Date(),
-    ...(data.role === "customer" ? { points: 0 } : { availability: [] }),
+    ...(role === "customer" ? { points: 0 } : { availability: [] }),
   };
   await db.collection("users").insertOne(user);
   return user;

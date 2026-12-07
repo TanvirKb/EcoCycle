@@ -10,14 +10,15 @@ function dateFilter(parameters) {
     range[operator] = date;
   }
   requireCondition(!range.$gte || !range.$lt || range.$gte < range.$lt, 400, "End must be after the start.");
-  return Object.keys(range).length ? range : null;
+  return range.$gte || range.$lt ? range : null;
 }
 
 export async function report(db, user, parameters) {
   requireRole(user, "admin", "collector");
   const range = dateFilter(parameters);
-  const filter = user.role === "collector" ? { collectorId: user._id } : {};
-  if (range) filter[user.role === "collector" ? "scheduledAt" : "createdAt"] = range;
+  const isCollector = user.role === "collector";
+  const filter = isCollector ? { collectorId: user._id } : {};
+  if (range) filter[isCollector ? "scheduledAt" : "createdAt"] = range;
   const summary = db.collection("pickups").aggregate([
     { $match: filter },
     { $facet: {
@@ -52,10 +53,10 @@ export async function report(db, user, parameters) {
     { $match: range ? { createdAt: range } : {} },
     { $group: { _id: "$type", points: { $sum: "$points" }, count: { $sum: 1 } } },
   ]).toArray() : [];
-  const [data, points] = await Promise.all([summary, rewards]);
+  const [{ counts, waste, customers, collectors, ratings }, points] = await Promise.all([summary, rewards]);
   return {
-    counts: Object.fromEntries(data.counts.map(({ _id, count }) => [_id, count])),
-    waste: data.waste, customers: data.customers[0]?.count || 0,
-    collectors: data.collectors, rating: data.ratings[0] || null, points,
+    counts: Object.fromEntries(counts.map(({ _id, count }) => [_id, count])),
+    waste, customers: customers[0]?.count || 0,
+    collectors, rating: ratings[0] || null, points,
   };
 }

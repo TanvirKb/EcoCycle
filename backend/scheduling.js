@@ -14,10 +14,10 @@ export const availabilitySchema = z.object({
 });
 
 export function isAvailable(availability, date) {
-  const parts = Object.fromEntries(formatter.formatToParts(date).map(({ type, value }) => [type, value]));
-  const local = `${parts.hour}:${parts.minute}`;
+  const { weekday, hour, minute } = Object.fromEntries(formatter.formatToParts(date).map(({ type, value }) => [type, value]));
+  const local = `${hour}:${minute}`;
   return availability.some(({ day, start, end }) => (
-    day === parts.weekday && local >= start && local < end
+    day === weekday && local >= start && local < end
   ));
 }
 

@@ -22,9 +22,9 @@ const routeHost = "https://api.openrouteservice.org";
 const toCoordinates = ({ lat, lng }) => [lng, lat];
 const noRoute = "No driving route was found. Try another starting point near a road.";
 
-async function routeFeatures(response) {
+async function readFeatures(response, invalidMessage = "OpenRouteService returned an invalid response.") {
   const result = await response.json().catch(() => null);
-  requireCondition(Array.isArray(result?.features), 502, "OpenRouteService returned an invalid response.");
+  requireCondition(Array.isArray(result?.features), 502, invalidMessage);
   return result.features;
 }
 
@@ -43,9 +43,8 @@ export async function reversePickupAddress({ lat, lng }) {
     api_key: key, "point.lat": String(lat), "point.lon": String(lng), size: "1",
   });
   const response = await serviceRequest(`${routeHost}/geocode/reverse?${query}`, {}, routeService);
-  const result = await response.json().catch(() => null);
-  requireCondition(Array.isArray(result?.features), 502, "Address lookup returned an invalid response.");
-  const label = result.features[0]?.properties?.label;
+  const [match] = await readFeatures(response, "Address lookup returned an invalid response.");
+  const label = match?.properties?.label;
   const address = typeof label === "string" ? label.trim() : "";
   return { address: address.length >= 5 && address.length <= 240 ? address : null };
 }
@@ -57,7 +56,7 @@ async function geocode(address, destination, key) {
     "focus.point.lat": String(destination.lat),
   });
   const response = await serviceRequest(`${routeHost}/geocode/search?${query}`, {}, routeService);
-  const features = await routeFeatures(response);
+  const features = await readFeatures(response);
   const origin = features[0]?.geometry?.coordinates;
   requireCondition(features.length, 404, "Starting address not found. Try a more specific address or use your current location.");
   requireCondition(isPosition(origin), 502, "OpenRouteService returned an invalid starting point.");
@@ -72,7 +71,7 @@ export async function computeRoute(origin, destination) {
     { Authorization: key },
     { coordinates: [start, toCoordinates(destination)], instructions: true },
   ), routeService, noRoute);
-  const features = await routeFeatures(response);
+  const features = await readFeatures(response);
   requireCondition(features.length, 404, noRoute);
   const route = features[0];
   const summary = route?.properties?.summary;
