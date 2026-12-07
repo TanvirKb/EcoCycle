@@ -85,9 +85,12 @@ export async function getPickupImage(db, user, pickupId) {
 
 export async function getPickupRoute(db, user, pickupId, origin) {
   requireRole(user, "collector");
+  requireCondition(user.status === "active", 403, "Collector approval is required.");
   const pickup = await getPickup(db, user, pickupId);
   requireCondition(["accepted", "on the way", "collected"].includes(pickup.status), 409, "Accept the pickup before opening its route.");
-  return computeRoute(origin, pickup.point);
+  const destination = coordinates.safeParse(pickup.point);
+  requireCondition(destination.success, 409, "This pickup has no valid location. Ask the dispatcher to verify the pickup point.");
+  return computeRoute(origin, destination.data);
 }
 
 function pointsForWeight(quantity, pointsPerKg) {

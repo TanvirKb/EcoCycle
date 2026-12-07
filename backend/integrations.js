@@ -1,12 +1,14 @@
 import { HttpError, requireCondition } from "./http.js";
+import { coordinates } from "./scheduling.js";
 
-async function serviceRequest(url, options, service) {
+async function serviceRequest(url, options, service, notFoundMessage) {
   let response;
   try {
     response = await fetch(url, { ...options, signal: AbortSignal.timeout(20000) });
   } catch {
     throw new HttpError(502, `${service} couldn't be reached. Try again shortly.`);
   }
+  if (response.status === 404 && notFoundMessage) throw new HttpError(404, notFoundMessage);
   requireCondition(response.ok, 502, `${service} rejected the request. Check its configuration and try again.`);
   return response;
 }
@@ -18,6 +20,21 @@ function jsonPost(headers, body) {
 const routeService = "OpenRouteService";
 const routeHost = "https://api.openrouteservice.org";
 const toCoordinates = ({ lat, lng }) => [lng, lat];
+const noRoute = "No driving route was found. Try another starting point near a road.";
+
+async function routeFeatures(response) {
+  const result = await response.json().catch(() => null);
+  requireCondition(Array.isArray(result?.features), 502, "OpenRouteService returned an invalid response.");
+  return result.features;
+}
+
+function isPosition(position) {
+  return Array.isArray(position) && coordinates.safeParse({ lng: position[0], lat: position[1] }).success;
+}
+
+function isNonnegativeNumber(value) {
+  return Number.isFinite(value) && value >= 0;
+}
 
 export async function reversePickupAddress({ lat, lng }) {
   const key = process.env.OPENROUTESERVICE_API_KEY;
@@ -40,31 +57,36 @@ async function geocode(address, destination, key) {
     "focus.point.lat": String(destination.lat),
   });
   const response = await serviceRequest(`${routeHost}/geocode/search?${query}`, {}, routeService);
-  const { features } = await response.json();
-  const origin = features?.[0]?.geometry?.coordinates;
-  requireCondition(origin?.length === 2, 404, "Starting address not found. Try a more specific address or use your current location.");
-  return origin;
+  const features = await routeFeatures(response);
+  const origin = features[0]?.geometry?.coordinates;
+  requireCondition(features.length, 404, "Starting address not found. Try a more specific address or use your current location.");
+  requireCondition(isPosition(origin), 502, "OpenRouteService returned an invalid starting point.");
+  return origin.slice(0, 2);
 }
 
 export async function computeRoute(origin, destination) {
-  const key = process.env.OPENROUTESERVICE_API_KEY;
+  const key = process.env.OPENROUTESERVICE_API_KEY?.trim();
   requireCondition(key, 503, "OpenRouteService is not configured.");
   const start = typeof origin === "string" ? await geocode(origin, destination, key) : toCoordinates(origin);
   const response = await serviceRequest(`${routeHost}/v2/directions/driving-car/geojson`, jsonPost(
     { Authorization: key },
     { coordinates: [start, toCoordinates(destination)], instructions: true },
-  ), routeService);
-  const { features } = await response.json();
-  const route = features?.[0];
+  ), routeService, noRoute);
+  const features = await routeFeatures(response);
+  requireCondition(features.length, 404, noRoute);
+  const route = features[0];
   const summary = route?.properties?.summary;
-  requireCondition(summary && route.geometry?.coordinates?.length, 404, "No driving route was found.");
+  const path = route?.geometry?.coordinates;
+  requireCondition(isNonnegativeNumber(summary?.distance) && isNonnegativeNumber(summary?.duration)
+    && Array.isArray(path) && path.length >= 2 && path.every(isPosition), 502, "OpenRouteService returned an invalid route.");
+  const segments = route.properties.segments;
+  const steps = Array.isArray(segments) ? segments.flatMap((segment) => Array.isArray(segment?.steps) ? segment.steps : []) : [];
   return {
     distanceMeters: summary.distance,
     durationSeconds: summary.duration,
-    path: route.geometry.coordinates.map(([longitude, latitude]) => [latitude, longitude]),
-    steps: (route.properties.segments || []).flatMap(({ steps }) => steps.map(({ instruction, distance }) => ({
-      instruction, distanceMeters: distance,
-    }))),
+    path: path.map(([longitude, latitude]) => [latitude, longitude]),
+    steps: steps.filter((step) => typeof step?.instruction === "string" && step.instruction.trim())
+      .map(({ instruction, distance }) => ({ instruction, distanceMeters: isNonnegativeNumber(distance) ? distance : 0 })),
   };
 }
 
