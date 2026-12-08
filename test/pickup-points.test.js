@@ -37,7 +37,7 @@ function pickupFixture() {
       },
     },
     ledger: { insertOne: async (entry) => ledger.push(entry) },
-    outbox: { insertMany: async () => {}, updateMany: async () => {} },
+    outbox: { bulkWrite: async () => {}, updateMany: async () => {} },
   };
   const connection = {
     client: { withSession: (run) => run({ withTransaction: (transaction) => transaction() }) },

@@ -1,49 +1,62 @@
 import { createHash, randomUUID } from "node:crypto";
+import { pickupEmail } from "./email-templates.js";
 import { emailConfigured, sendPickupEmail } from "./integrations.js";
-import { timeZone } from "./scheduling.js";
 
-const dateFormat = new Intl.DateTimeFormat("en-GB", {
-  timeZone, dateStyle: "medium", timeStyle: "short",
-});
 const customerEvents = ["requested", "accepted", "rescheduled", "cancelled", "completed"];
 const collectorEvents = ["assigned", "rescheduled", "cancelled"];
 const cancelReminderEvents = ["rescheduled", "cancelled", "collected", "completed"];
 
-export async function queuePickupEmails(db, pickup, event, session) {
-  const outbox = db.collection("outbox");
+export async function queuePickupEmails(db, pickup, event, version, session) {
   const emails = [];
-  if (customerEvents.includes(event)) emails.push({ to: pickup.customerEmail, event });
+  if (pickup.customerEmail && customerEvents.includes(event)) emails.push({ to: pickup.customerEmail, event, recipient: "customer" });
   if (pickup.collectorEmail && collectorEvents.includes(event)) emails.push({
-    to: pickup.collectorEmail, event,
+    to: pickup.collectorEmail, event, recipient: "collector",
   });
   if (event === "accepted") {
     const dueAt = new Date(Math.max(Date.now(), pickup.scheduledAt.getTime() - 60 * 60 * 1000));
-    for (const to of [pickup.customerEmail, pickup.collectorEmail].filter(Boolean)) {
-      emails.push({ to, event: "reminder", dueAt });
-    }
+    if (pickup.customerEmail) emails.push({ to: pickup.customerEmail, event: "reminder", recipient: "customer", dueAt });
+    if (pickup.collectorEmail) emails.push({ to: pickup.collectorEmail, event: "reminder", recipient: "collector", dueAt });
   }
 
+  const outbox = db.collection("outbox");
   if (cancelReminderEvents.includes(event)) {
     await outbox.updateMany({ pickupId: pickup._id, event: "reminder", state: { $in: ["queued", "sending"] } },
       { $set: { state: "cancelled" } }, { session });
   }
   if (!emails.length) return;
-  const slot = `${dateFormat.format(pickup.scheduledAt)} (${timeZone})`;
-  await outbox.insertMany(emails.map(({ to, event, dueAt = new Date() }) => ({
-    _id: randomUUID(), pickupId: pickup._id, to, event, dueAt,
-    subject: event === "reminder" ? "EcoCycle pickup reminder" : `EcoCycle pickup ${event}`,
-    body: `Pickup ${pickup._id}\nStatus: ${event}\nPickup time: ${slot}\nOpen EcoCycle for details.`,
-    state: "queued", attempts: 0,
-  })), { session });
+  await outbox.bulkWrite(emails.map(({ to, event, recipient, dueAt = new Date() }) => {
+    const recipientKey = createHash("sha256").update(to.toLowerCase()).digest("hex");
+    const _id = `${pickup._id}:${version}:${event}:${recipientKey}`;
+    return { updateOne: {
+      filter: { _id },
+      update: { $setOnInsert: {
+        _id, pickupId: pickup._id, to, event, dueAt, scheduledAt: pickup.scheduledAt,
+        ...pickupEmail(pickup, event, recipient), state: "queued", attempts: 0,
+      } },
+      upsert: true,
+    } };
+  }), { session });
+}
+
+function nextRetry(attempts, retryAfter) {
+  const now = Date.now();
+  const delay = 60000 * 2 ** attempts;
+  const providerTime = retryAfter && /^\d+$/.test(retryAfter)
+    ? now + Number(retryAfter) * 1000
+    : Date.parse(retryAfter);
+  const validTime = Number.isFinite(providerTime) && providerTime <= 8.64e15;
+  return new Date(Math.max(now + delay, validTime ? providerTime : 0));
 }
 
 export async function dispatchEmails(db, maxJobs = 5) {
   if (!emailConfigured()) return { sent: 0, configured: false };
   const outbox = db.collection("outbox");
   const now = new Date();
-  const ready = { dueAt: { $lte: now }, $or: [
-    { state: "queued" }, { state: "sending", leaseUntil: { $lte: now } },
-  ] };
+  // An expired worker may already have submitted the message to SendGrid.
+  const expired = await outbox.updateMany({ state: "sending", leaseUntil: { $lte: now } },
+    { $set: { state: "uncertain", failure: "expired lease" } });
+  if (expired.modifiedCount) console.warn("EcoCycle email delivery uncertain", { count: expired.modifiedCount, reason: "expired lease" });
+  const ready = { state: "queued", dueAt: { $lte: now } };
   let sent = 0;
   for (let index = 0; index < maxJobs; index++) {
     const lease = randomUUID();
@@ -53,27 +66,37 @@ export async function dispatchEmails(db, maxJobs = 5) {
     if (!job) break;
     const claim = { _id: job._id, state: "sending", lease };
     if (job.event === "reminder") {
+      const scheduledAt = { $gt: new Date() };
+      if (job.scheduledAt) scheduledAt.$eq = job.scheduledAt;
       const pickup = await db.collection("pickups").findOne({
-        _id: job.pickupId, status: { $in: ["accepted", "on the way"] }, scheduledAt: { $gt: new Date() },
+        _id: job.pickupId, status: { $in: ["accepted", "on the way"] }, scheduledAt,
       });
       if (!pickup) {
         await outbox.updateOne(claim, { $set: { state: "cancelled" } });
         continue;
       }
     }
+    let delivery;
     try {
-      await sendPickupEmail(job);
+      delivery = await sendPickupEmail(job);
     } catch {
-      const attempts = job.attempts + 1;
-      await outbox.updateOne(claim, { $set: {
-        attempts,
-        state: attempts >= 8 ? "failed" : "queued",
-        dueAt: new Date(Date.now() + 60000 * 2 ** attempts),
-      } });
+      console.warn("EcoCycle email delivery uncertain", { notificationId: job._id, reason: "no provider response" });
+      await outbox.updateOne(claim, { $set: { state: "uncertain", failure: "no provider response" } });
       continue;
     }
-    await outbox.updateOne(claim, { $set: { state: "sent", sentAt: new Date() } });
-    sent++;
+    const { status, retryAfter } = delivery;
+    if (status === 202) {
+      await outbox.updateOne(claim, { $set: { state: "sent", sentAt: new Date() }, $unset: { failure: "" } });
+      sent++;
+      continue;
+    }
+    const attempts = job.attempts + 1;
+    const retry = attempts < 8 && (status === 429 || status >= 500);
+    console.warn("EcoCycle SendGrid rejected email", { notificationId: job._id, status, attempts, retry });
+    await outbox.updateOne(claim, { $set: {
+      attempts, failure: `SendGrid HTTP ${status}`, state: retry ? "queued" : "failed",
+      ...(retry && { dueAt: nextRetry(attempts, retryAfter) }),
+    } });
   }
   return { sent, configured: true };
 }
