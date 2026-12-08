@@ -69,7 +69,7 @@ export async function createPickup({ client, db }, user, { image, ...data }) {
     };
     await db.collection("pickups").insertOne(pickup, { session });
     if (file) await db.collection("pickupImages").insertOne({ _id, ...file }, { session });
-    await queuePickupEmails(db, pickup, "requested", session);
+    await queuePickupEmails(db, pickup, "requested", 0, session);
   }));
   return { _id };
 }
@@ -186,6 +186,7 @@ export async function updatePickup({ client, db }, user, pickupId, input) {
   if (user.role === "collector") requireCondition(user.status === "active", 403, "Collector approval is required.");
   return client.withSession((session) => session.withTransaction(async () => {
     const pickup = await getPickup(db, user, pickupId, session);
+    const historyIndex = pickup.history.length;
     const { status, event, fields } = await planChange(db, session, user, pickup, input);
     const entry = { status, event, actor: user.name, at: new Date(), scheduledAt: fields.scheduledAt || pickup.scheduledAt };
     await db.collection("pickups").updateOne({ _id: pickupId }, {
@@ -193,8 +194,8 @@ export async function updatePickup({ client, db }, user, pickupId, input) {
     }, { session });
     const updated = { ...pickup, ...fields, status };
     await queuePickupEmails(db,
-      event === "rescheduled" ? { ...updated, collectorEmail: pickup.collectorEmail } : updated,
-      event, session);
+      event === "rescheduled" ? { ...updated, collectorName: pickup.collectorName, collectorEmail: pickup.collectorEmail } : updated,
+      event, historyIndex, session);
     return { status };
   }));
 }
