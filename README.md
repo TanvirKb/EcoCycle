@@ -24,6 +24,8 @@ If the seed reports that the network cannot look up Atlas, go back to **Connect 
 
 Pickup changes queue EcoCycle HTML emails with a plain-text alternative in Atlas. Customers receive confirmation, acceptance, rescheduling, cancellation, and completion emails. Collectors receive assignment emails and schedule updates. Both receive reminders about one hour before an accepted pickup. Rescheduling or cancelling invalidates old reminders.
 
+For optional Gemini identification, upload a JPEG or PNG up to 2 MB and 24 megapixels and select **Suggest waste category**. The authenticated customer endpoint `POST /api/waste-suggestion` accepts `{ image: { type, data } }` with Base64 image data. The server validates the image and sends a resized JPEG without photo metadata to Gemini. It returns `{ suggestion, explanation }` where `suggestion` is an active category with `_id` and `name`, or `null` if Gemini is unsure. Plastic, Paper, Glass, Metal, and Electronic Waste are supported. The customer confirms their choice in the existing pickup form.
+
 Set `SENDGRID_API_KEY` with Mail Send permission and `SENDGRID_FROM_EMAIL` to a verified sender. Set `CRON_SECRET` and schedule `GET /api/cron/emails` every five minutes with `Authorization: Bearer <CRON_SECRET>`. The pickup API attempts delivery in the background after a successful write. The scheduler handles future reminders and retries explicit rate-limit and server errors. A provider timeout or interrupted worker leaves the delivery marked `uncertain` for review, since resending automatically could duplicate a message SendGrid already accepted.
 
 Customers can drop and drag a Leaflet pin, use device location, or enter coordinates manually. They confirm the point and address before reviewing the pickup request. Browser geolocation requires HTTPS or localhost. With `OPENROUTESERVICE_API_KEY` set, the customer-only `POST /api/pickup-address` accepts JSON `{ "lat": 23.8103, "lng": 90.4125 }` and returns `{ "address": "…" }` or `{ "address": null }` when there is no usable result. Manual and saved addresses work without the lookup.
@@ -47,13 +49,14 @@ The three parts run as one Next.js app. The browser calls `/api` on the same sit
 | Path | Contents |
 | --- | --- |
 | `frontend/` | Browser screens and styles. `workspace.jsx` switches between dashboards, `auth-screen.jsx` handles sign-in, and `ui.jsx` contains shared controls. |
-| `frontend/pickup-request.jsx` | Customer pickup form and confirmation. |
+| `frontend/pickup-request.jsx`, `pickup-photo.jsx` | Customer pickup form and confirmation, photo upload, and AI suggestions. |
 | `frontend/pickups.jsx`, `route-planner.jsx`, `map.jsx` | Pickup lists and status actions, collector driving directions, and shared Leaflet maps. |
 | `frontend/profile.jsx` | User profiles and collector availability. |
 | `frontend/overview.jsx`, `programs.jsx`, `administration.jsx`, `styles.css` | Dashboard and reports, recycling programs, applications and complaints, and shared styles. |
 | `backend/` | Server logic. `api.js` routes requests, `auth.js` manages passwords and sessions, `http.js` validates requests, and `scheduling.js` handles time slots. |
 | `backend/pickups.js`, `programs.js`, `dashboard.js`, `reports.js` | Pickup status and points, campaigns and rewards, dashboard data, and analytics. |
-| `backend/integrations.js`, `notifications.js` | OpenRouteService, Gemini, and SendGrid requests, plus the email queue. |
+| `backend/openrouteservice.js`, `gemini.js`, `sendgrid.js` | Routing and reverse geocoding, image validation and waste suggestions, and email delivery. |
+| `backend/notifications.js`, `email-templates.js` | Email queue, reminders, and message templates. |
 | `database/mongo.js`, `seed.js` | Atlas connection and indexes, plus setup for the admin and starter categories. |
 | `app/` | Next.js entry points for the layout, home page, and API. |
 | Root configuration | `.env.example` lists settings, `.gitignore` excludes local files, and the package and build configs define dependencies and commands. |

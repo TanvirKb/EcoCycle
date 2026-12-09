@@ -1,29 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { Camera, ScanLine } from "lucide-react";
 import { LocationPicker } from "./map.jsx";
-import { ActionForm, api, DateSlot, displayDate, Empty, Field, localIso, Panel, Select } from "./ui.jsx";
-
-function readImage(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("The image could not be read."));
-    reader.onload = () => resolve({ type: file.type, data: reader.result.split(",")[1] });
-    reader.readAsDataURL(file);
-  });
-}
+import { PickupPhoto, usePickupPhoto } from "./pickup-photo.jsx";
+import { ActionForm, DateSlot, displayDate, Empty, Field, localIso, Panel, Select } from "./ui.jsx";
 
 export default function PickupRequest({ data, mutate, onCreated, initialCategory }) {
   const { campaigns = [], categories, user, timeZone } = data;
   const [location, setLocation] = useState(null);
-  const [image, setImage] = useState(null);
+  const photo = usePickupPhoto();
   const [category, setCategory] = useState(initialCategory || "");
   const [address, setAddress] = useState(user.address ?? "");
-  const [analysis, setAnalysis] = useState(null);
-  const [scanning, setScanning] = useState(false);
-  const [reading, setReading] = useState(false);
-  const [imageError, setImageError] = useState("");
   const [draft, setDraft] = useState(null);
   const [requestError, setRequestError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -38,42 +25,9 @@ export default function PickupRequest({ data, mutate, onCreated, initialCategory
     setLocation(null);
   }
 
-  async function changeImage(event) {
-    const input = event.currentTarget;
-    const file = input.files[0];
-    setImage(null);
-    setAnalysis(null);
-    setImageError("");
-    if (!file) return;
-    if (!["image/jpeg", "image/png"].includes(file.type) || file.size > 2 * 1024 * 1024) {
-      setImageError("Choose a JPEG or PNG up to 2 MB.");
-      input.value = "";
-      return;
-    }
-    setReading(true);
-    try { setImage(await readImage(file)); }
-    catch (failure) {
-      input.value = "";
-      setImageError(failure.message);
-    }
-    finally { setReading(false); }
-  }
-
-  async function scan() {
-    setScanning(true);
-    setAnalysis(null);
-    setImageError("");
-    try { setAnalysis(await api("waste-suggestion", "POST", { image })); }
-    catch (failure) { setImageError(failure.message); }
-    finally { setScanning(false); }
-  }
-
   function review(fields) {
     setRequestError("");
-    if (reading) {
-      setImageError("Wait for your image to finish loading.");
-      return;
-    }
+    if (!photo.readyForReview()) return;
     const scheduledAt = localIso(`${fields.get("day")}T${fields.get("slot")}`, timeZone);
     if (Date.parse(scheduledAt) <= Date.now()) {
       setRequestError("Choose a future pickup time.");
@@ -85,7 +39,7 @@ export default function PickupRequest({ data, mutate, onCreated, initialCategory
     }
     setDraft({
       categoryId: category, estimate: Number(fields.get("estimate")),
-      scheduledAt, ...location, description: fields.get("description").trim(), image,
+      scheduledAt, ...location, description: fields.get("description").trim(), image: photo.image,
     });
   }
 
@@ -129,18 +83,7 @@ export default function PickupRequest({ data, mutate, onCreated, initialCategory
       <Field label="Pickup address" full><input name="address" value={address} onChange={(event) => changeAddress(event.target.value)} minLength={5} maxLength={240} required /></Field>
       <LocationPicker address={address} onAddressChange={changeAddress} confirmed={Boolean(location)} onConfirm={setLocation} />
       <Field label="Description" full><textarea name="description" rows="3" maxLength={1000} placeholder="Add instructions for the collector if needed" /></Field>
-      <div className="upload-box full">
-        <div className="row"><Camera size={20} /><strong>Waste photo (optional)</strong></div>
-        <Field label="Upload JPEG or PNG, up to 2 MB"><input type="file" accept="image/jpeg,image/png" disabled={reading || scanning} onChange={changeImage} /></Field>
-        {image && <button className="button small" type="button" disabled={scanning} onClick={scan}>
-          <ScanLine size={17} /> {scanning ? "Analyzing…" : "Suggest waste category"}
-        </button>}
-        {imageError && <p role="alert" className="message error">{imageError}</p>}
-        {analysis && (analysis.suggestion
-          ? <div className="row"><span>Suggested category · {analysis.suggestion.name}</span>
-            <button type="button" className="button small" onClick={() => setCategory(analysis.suggestion._id)}>Use suggestion</button></div>
-          : <p>No active category matched. Choose the category manually.</p>)}
-      </div>
+      <PickupPhoto photo={photo} categories={categories} onSelectCategory={setCategory} />
       {requestError && <p role="alert" className="message error full">{requestError}</p>}
     </ActionForm>;
 
