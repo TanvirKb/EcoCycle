@@ -50,7 +50,7 @@ export async function getPickup(db, user, pickupId, session) {
 
 export async function createPickup({ client, db }, user, { image, ...data }) {
   requireRole(user, "customer");
-  const file = validateImage(image);
+  const file = await validateImage(image);
   const _id = randomUUID();
   const now = new Date();
   await client.withSession((session) => session.withTransaction(async () => {

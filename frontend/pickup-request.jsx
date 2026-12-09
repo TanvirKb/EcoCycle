@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Camera, ScanLine } from "lucide-react";
 import { LocationPicker } from "./map.jsx";
 import { ActionForm, api, DateSlot, displayDate, Empty, Field, localIso, Panel, Select } from "./ui.jsx";
@@ -27,6 +27,8 @@ export default function PickupRequest({ data, mutate, onCreated, initialCategory
   const [draft, setDraft] = useState(null);
   const [requestError, setRequestError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const photoInput = useRef(null);
+  const suggestion = categories.find(({ _id }) => _id === analysis?.suggestion?._id);
   const now = Date.now();
   const eligibleCampaigns = campaigns.filter((campaign) =>
     campaign.categoryId === (draft?.categoryId ?? category)
@@ -38,15 +40,19 @@ export default function PickupRequest({ data, mutate, onCreated, initialCategory
     setLocation(null);
   }
 
-  async function changeImage(event) {
-    const input = event.currentTarget;
-    const file = input.files[0];
+  function clearPhoto() {
     setImage(null);
     setAnalysis(null);
     setImageError("");
+  }
+
+  async function changeImage(event) {
+    const input = event.currentTarget;
+    const file = input.files[0];
+    clearPhoto();
     if (!file) return;
-    if (!["image/jpeg", "image/png"].includes(file.type) || file.size > 2 * 1024 * 1024) {
-      setImageError("Choose a JPEG or PNG up to 2 MB.");
+    if (!["image/jpeg", "image/png"].includes(file.type) || !file.size || file.size > 2 * 1024 * 1024) {
+      setImageError("Choose a nonempty JPEG or PNG up to 2 MB.");
       input.value = "";
       return;
     }
@@ -64,7 +70,7 @@ export default function PickupRequest({ data, mutate, onCreated, initialCategory
     setAnalysis(null);
     setImageError("");
     try { setAnalysis(await api("waste-suggestion", "POST", { image })); }
-    catch (failure) { setImageError(failure.message); }
+    catch (failure) { setImageError(`${failure.message} You can select a category manually.`); }
     finally { setScanning(false); }
   }
 
@@ -131,15 +137,25 @@ export default function PickupRequest({ data, mutate, onCreated, initialCategory
       <Field label="Description" full><textarea name="description" rows="3" maxLength={1000} placeholder="Add instructions for the collector if needed" /></Field>
       <div className="upload-box full">
         <div className="row"><Camera size={20} /><strong>Waste photo (optional)</strong></div>
-        <Field label="Upload JPEG or PNG, up to 2 MB"><input type="file" accept="image/jpeg,image/png" disabled={reading || scanning} onChange={changeImage} /></Field>
-        {image && <button className="button small" type="button" disabled={scanning} onClick={scan}>
-          <ScanLine size={17} /> {scanning ? "Analyzing…" : "Suggest waste category"}
-        </button>}
+        <Field label="Upload JPEG or PNG, up to 2 MB"><input ref={photoInput} type="file" accept="image/jpeg,image/png" disabled={reading || scanning} onChange={changeImage} /></Field>
+        {image && <div className="row">
+          <button className="button small" type="button" disabled={scanning} onClick={scan}>
+            <ScanLine size={17} /> {scanning ? "Analyzing…" : "Suggest waste category"}
+          </button>
+          <button className="button small" type="button" disabled={scanning} onClick={() => {
+            photoInput.current.value = "";
+            clearPhoto();
+          }}>Remove photo</button>
+        </div>}
         {imageError && <p role="alert" className="message error">{imageError}</p>}
-        {analysis && (analysis.suggestion
-          ? <div className="row"><span>Suggested category · {analysis.suggestion.name}</span>
-            <button type="button" className="button small" onClick={() => setCategory(analysis.suggestion._id)}>Use suggestion</button></div>
-          : <p>No active category matched. Choose the category manually.</p>)}
+        {analysis && <div className="message">
+          <div role="status">
+            {suggestion && <strong>Suggested category · {suggestion.name}</strong>}
+            <p>{analysis.explanation}</p>
+            {!suggestion && <p>Choose the waste category manually.</p>}
+          </div>
+          {suggestion && <button type="button" className="button small" onClick={() => setCategory(suggestion._id)}>Use suggestion</button>}
+        </div>}
       </div>
       {requestError && <p role="alert" className="message error full">{requestError}</p>}
     </ActionForm>;
