@@ -133,11 +133,12 @@ async function awardPoints(db, session, pickup) {
 }
 
 const transitions = {
-  accept: { from: "assigned", to: "accepted", role: "collector", event: "accepted" },
-  depart: { from: "accepted", to: "on the way", role: "collector", event: "departed" },
-  collect: { from: "on the way", to: "collected", role: "collector", event: "collected" },
-  complete: { from: "collected", to: "completed", role: "collector", event: "completed" },
+  accept: { from: "assigned", to: "accepted", event: "accepted" },
+  depart: { from: "accepted", to: "on the way", event: "departed" },
+  collect: { from: "on the way", to: "collected", event: "collected" },
+  complete: { from: "collected", to: "completed", event: "completed" },
 };
+const openPickupStates = ["pending", "assigned", "accepted"];
 const unassigned = { collectorId: null, collectorName: null, collectorEmail: null, reserved: false };
 
 async function planChange(db, session, user, pickup, input) {
@@ -161,25 +162,26 @@ async function planChange(db, session, user, pickup, input) {
   }
   if (action === "reschedule") {
     requireRole(user, "admin", "customer", "collector");
-    requireCondition(["pending", "assigned", "accepted"].includes(pickup.status) &&
+    requireCondition(openPickupStates.includes(pickup.status) &&
       pickup.scheduledAt.getTime() !== input.scheduledAt.getTime(), 409, "Choose a new time for an open pickup.");
     return { status: "pending", event: "rescheduled", fields: { ...unassigned, scheduledAt: input.scheduledAt } };
   }
   if (action === "cancel") {
-    const states = user.role === "customer" ? ["pending", "assigned", "accepted"] : ["pending", "assigned", "accepted", "on the way"];
-    requireCondition(states.includes(pickup.status), 409, "This pickup can no longer be cancelled.");
+    const canCancel = openPickupStates.includes(pickup.status)
+      || (user.role !== "customer" && pickup.status === "on the way");
+    requireCondition(canCancel, 409, "This pickup can no longer be cancelled.");
     return { status: "cancelled", event: "cancelled", fields: { reserved: false } };
   }
-  const transition = transitions[action];
-  requireRole(user, transition.role);
-  requireCondition(pickup.status === transition.from, 409, "This pickup has already moved to a different stage.");
+  const { from, to, event } = transitions[action];
+  requireRole(user, "collector");
+  requireCondition(pickup.status === from, 409, "This pickup has already moved to a different stage.");
   const fields = {};
   if (action === "collect") fields.collection = await collectionDetails(db, session, input.quantities, input.notes);
   if (action === "complete") {
     fields.completedAt = new Date();
     fields.earnedPoints = await awardPoints(db, session, pickup);
   }
-  return { status: transition.to, event: transition.event, fields };
+  return { status: to, event, fields };
 }
 
 export async function updatePickup({ client, db }, user, pickupId, input) {

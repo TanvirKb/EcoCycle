@@ -98,19 +98,21 @@ export default function Workspace() {
 
   async function mutate(path, method, body, message) {
     setNotice(null);
+    let result;
     try {
-      const result = await api(path, method, body);
-      try {
-        await refresh();
-        if (message) setNotice({ text: message });
-      } catch {
-        setNotice({ error: true, text: "Change saved. Refresh the dashboard to see the latest data." });
-      }
-      return result;
+      result = await api(path, method, body);
     } catch (error) {
       setNotice({ error: true, text: error.message });
       return null;
     }
+
+    try {
+      await refresh();
+      if (message) setNotice({ text: message });
+    } catch {
+      setNotice({ error: true, text: "Change saved. Refresh the dashboard to see the latest data." });
+    }
+    return result;
   }
 
   async function signOut() {

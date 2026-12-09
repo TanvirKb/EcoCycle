@@ -49,13 +49,14 @@ The three parts run as one Next.js app. The browser calls `/api` on the same sit
 | Path | Contents |
 | --- | --- |
 | `frontend/` | Browser screens and styles. `workspace.jsx` switches between dashboards, `auth-screen.jsx` handles sign-in, and `ui.jsx` contains shared controls. |
-| `frontend/pickup-request.jsx` | Customer pickup form and confirmation. |
+| `frontend/pickup-request.jsx`, `pickup-photo.jsx` | Customer pickup form and confirmation, photo upload, and AI suggestions. |
 | `frontend/pickups.jsx`, `route-planner.jsx`, `map.jsx` | Pickup lists and status actions, collector driving directions, and shared Leaflet maps. |
 | `frontend/profile.jsx` | User profiles and collector availability. |
 | `frontend/overview.jsx`, `programs.jsx`, `administration.jsx`, `styles.css` | Dashboard and reports, recycling programs, applications and complaints, and shared styles. |
 | `backend/` | Server logic. `api.js` routes requests, `auth.js` manages passwords and sessions, `http.js` validates requests, and `scheduling.js` handles time slots. |
 | `backend/pickups.js`, `programs.js`, `dashboard.js`, `reports.js` | Pickup status and points, campaigns and rewards, dashboard data, and analytics. |
-| `backend/integrations.js`, `notifications.js` | OpenRouteService, Gemini, and SendGrid requests, plus the email queue. |
+| `backend/openrouteservice.js`, `gemini.js`, `sendgrid.js` | Routing and reverse geocoding, image validation and waste suggestions, and email delivery. |
+| `backend/notifications.js`, `email-templates.js` | Email queue, reminders, and message templates. |
 | `database/mongo.js`, `seed.js` | Atlas connection and indexes, plus setup for the admin and starter categories. |
 | `app/` | Next.js entry points for the layout, home page, and API. |
 | Root configuration | `.env.example` lists settings, `.gitignore` excludes local files, and the package and build configs define dependencies and commands. |

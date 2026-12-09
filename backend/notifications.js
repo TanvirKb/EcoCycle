@@ -48,6 +48,32 @@ function nextRetry(attempts, retryAfter) {
   return new Date(Math.max(now + delay, validTime ? providerTime : 0));
 }
 
+async function deliverClaim(outbox, job, claim) {
+  let delivery;
+  try {
+    delivery = await sendPickupEmail(job);
+  } catch {
+    console.warn("EcoCycle email delivery uncertain", { notificationId: job._id, reason: "no provider response" });
+    await outbox.updateOne(claim, { $set: { state: "uncertain", failure: "no provider response" } });
+    return false;
+  }
+
+  const { status, retryAfter } = delivery;
+  if (status === 202) {
+    await outbox.updateOne(claim, { $set: { state: "sent", sentAt: new Date() }, $unset: { failure: "" } });
+    return true;
+  }
+
+  const attempts = job.attempts + 1;
+  const retry = attempts < 8 && (status === 429 || status >= 500);
+  console.warn("EcoCycle SendGrid rejected email", { notificationId: job._id, status, attempts, retry });
+  await outbox.updateOne(claim, { $set: {
+    attempts, failure: `SendGrid HTTP ${status}`, state: retry ? "queued" : "failed",
+    ...(retry && { dueAt: nextRetry(attempts, retryAfter) }),
+  } });
+  return false;
+}
+
 export async function dispatchEmails(db, maxJobs = 5) {
   if (!emailConfigured()) return { sent: 0, configured: false };
   const outbox = db.collection("outbox");
@@ -76,27 +102,7 @@ export async function dispatchEmails(db, maxJobs = 5) {
         continue;
       }
     }
-    let delivery;
-    try {
-      delivery = await sendPickupEmail(job);
-    } catch {
-      console.warn("EcoCycle email delivery uncertain", { notificationId: job._id, reason: "no provider response" });
-      await outbox.updateOne(claim, { $set: { state: "uncertain", failure: "no provider response" } });
-      continue;
-    }
-    const { status, retryAfter } = delivery;
-    if (status === 202) {
-      await outbox.updateOne(claim, { $set: { state: "sent", sentAt: new Date() }, $unset: { failure: "" } });
-      sent++;
-      continue;
-    }
-    const attempts = job.attempts + 1;
-    const retry = attempts < 8 && (status === 429 || status >= 500);
-    console.warn("EcoCycle SendGrid rejected email", { notificationId: job._id, status, attempts, retry });
-    await outbox.updateOne(claim, { $set: {
-      attempts, failure: `SendGrid HTTP ${status}`, state: retry ? "queued" : "failed",
-      ...(retry && { dueAt: nextRetry(attempts, retryAfter) }),
-    } });
+    if (await deliverClaim(outbox, job, claim)) sent++;
   }
   return { sent, configured: true };
 }
