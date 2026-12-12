@@ -3,7 +3,7 @@ import { jsonPost, serviceRequest } from "./integration-http.js";
 import { coordinates } from "./scheduling.js";
 
 const routeService = "OpenRouteService";
-const routeHost = "https://api.openrouteservice.org";
+const apiHost = "https://api.heigit.org";
 const toCoordinates = ({ lat, lng }) => [lng, lat];
 const noRoute = "No driving route was found. Try another starting point near a road.";
 
@@ -27,7 +27,7 @@ export async function reversePickupAddress({ lat, lng }) {
   const query = new URLSearchParams({
     api_key: key, "point.lat": String(lat), "point.lon": String(lng), size: "1",
   });
-  const response = await serviceRequest(`${routeHost}/geocode/reverse?${query}`, {}, routeService);
+  const response = await serviceRequest(`${apiHost}/pelias/v1/reverse?${query}`, {}, routeService);
   const [match] = await readFeatures(response, "Address lookup returned an invalid response.");
   const label = match?.properties?.label;
   const address = typeof label === "string" ? label.trim() : "";
@@ -40,10 +40,12 @@ async function geocode(address, destination, key) {
     "focus.point.lon": String(destination.lng),
     "focus.point.lat": String(destination.lat),
   });
-  const response = await serviceRequest(`${routeHost}/geocode/search?${query}`, {}, routeService);
+  const response = await serviceRequest(`${apiHost}/pelias/v1/search?${query}`, {}, routeService);
   const features = await readFeatures(response);
-  const origin = features[0]?.geometry?.coordinates;
-  requireCondition(features.length, 404, "Starting address not found. Try a more specific address or use your current location.");
+  const [match] = features;
+  requireCondition(match && match.properties?.match_type !== "fallback", 404,
+    "Starting address not found. Try a more specific address or use your current location.");
+  const origin = match.geometry?.coordinates;
   requireCondition(isPosition(origin), 502, "OpenRouteService returned an invalid starting point.");
   return origin.slice(0, 2);
 }
@@ -52,7 +54,7 @@ export async function computeRoute(origin, destination) {
   const key = process.env.OPENROUTESERVICE_API_KEY?.trim();
   requireCondition(key, 503, "OpenRouteService is not configured.");
   const start = typeof origin === "string" ? await geocode(origin, destination, key) : toCoordinates(origin);
-  const response = await serviceRequest(`${routeHost}/v2/directions/driving-car/geojson`, jsonPost(
+  const response = await serviceRequest(`${apiHost}/openrouteservice/v2/directions/driving-car/geojson`, jsonPost(
     { Authorization: key },
     { coordinates: [start, toCoordinates(destination)], instructions: true },
   ), routeService, noRoute);

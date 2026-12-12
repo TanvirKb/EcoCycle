@@ -21,6 +21,14 @@ export async function sendPickupEmail({ _id, to, subject, body, html }) {
   });
   const status = response.status;
   const retryAfter = response.headers.get("retry-after");
-  await response.body?.cancel().catch(() => {});
-  return { status, retryAfter };
+  let reason;
+  if (status === 403) {
+    const { errors } = await response.json().catch(() => ({})) ?? {};
+    if (Array.isArray(errors) && errors.some((error) => /verified sender identity/i.test(String(error?.message)))) {
+      reason = "SendGrid sender not verified";
+    }
+  } else {
+    await response.body?.cancel().catch(() => {});
+  }
+  return { status, retryAfter, reason };
 }

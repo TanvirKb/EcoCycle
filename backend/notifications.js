@@ -58,7 +58,7 @@ async function deliverClaim(outbox, job, claim) {
     return false;
   }
 
-  const { status, retryAfter } = delivery;
+  const { status, retryAfter, reason } = delivery;
   if (status === 202) {
     await outbox.updateOne(claim, { $set: { state: "sent", sentAt: new Date() }, $unset: { failure: "" } });
     return true;
@@ -66,15 +66,16 @@ async function deliverClaim(outbox, job, claim) {
 
   const attempts = job.attempts + 1;
   const retry = attempts < 8 && (status === 429 || status >= 500);
-  console.warn("EcoCycle SendGrid rejected email", { notificationId: job._id, status, attempts, retry });
+  const failure = reason ?? `SendGrid HTTP ${status}`;
+  console.warn("EcoCycle SendGrid rejected email", { notificationId: job._id, status, failure, attempts, retry });
   await outbox.updateOne(claim, { $set: {
-    attempts, failure: `SendGrid HTTP ${status}`, state: retry ? "queued" : "failed",
+    attempts, failure, state: retry ? "queued" : "failed",
     ...(retry && { dueAt: nextRetry(attempts, retryAfter) }),
   } });
   return false;
 }
 
-export async function dispatchEmails(db, maxJobs = 5) {
+export async function dispatchEmails(db, maxJobs = 5, { pickupId } = {}) {
   if (!emailConfigured()) return { sent: 0, configured: false };
   const outbox = db.collection("outbox");
   const now = new Date();
@@ -82,13 +83,14 @@ export async function dispatchEmails(db, maxJobs = 5) {
   const expired = await outbox.updateMany({ state: "sending", leaseUntil: { $lte: now } },
     { $set: { state: "uncertain", failure: "expired lease" } });
   if (expired.modifiedCount) console.warn("EcoCycle email delivery uncertain", { count: expired.modifiedCount, reason: "expired lease" });
-  const ready = { state: "queued", dueAt: { $lte: now } };
+  const ready = { state: "queued", dueAt: { $lte: now }, ...(pickupId && { pickupId }) };
+  const sort = { dueAt: pickupId ? -1 : 1 };
   let sent = 0;
   for (let index = 0; index < maxJobs; index++) {
     const lease = randomUUID();
     const job = await outbox.findOneAndUpdate(ready, {
       $set: { state: "sending", lease, leaseUntil: new Date(Date.now() + 90000) },
-    }, { sort: { dueAt: 1 }, returnDocument: "after" });
+    }, { sort, returnDocument: "after" });
     if (!job) break;
     const claim = { _id: job._id, state: "sending", lease };
     if (job.event === "reminder") {

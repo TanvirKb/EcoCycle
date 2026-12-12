@@ -36,12 +36,12 @@ test("routes use the saved pickup point and preserve distance, duration and step
     },
   }] };
   let answer = () => Response.json(providerRoute);
-  let addressMatches = true;
+  let addressResponse = geocoder;
   const requests = [];
   t.mock.method(globalThis, "fetch", async (input, options) => {
     requests.push({ url: new URL(input), options });
-    return requests.at(-1).url.pathname === "/geocode/search"
-      ? Response.json(addressMatches ? geocoder : { features: [] }) : answer();
+    return requests.at(-1).url.pathname === "/pelias/v1/search"
+      ? Response.json(addressResponse) : answer();
   });
 
   const expected = {
@@ -50,15 +50,20 @@ test("routes use the saved pickup point and preserve distance, duration and step
   };
   assert.deepEqual(await route(), expected);
   assert.deepEqual(await route(collector, "Test Address, Dhaka"), expected);
+  assert.equal(requests[1].url.origin, "https://api.heigit.org");
   assert.equal(requests[1].url.searchParams.get("text"), "Test Address, Dhaka");
   for (const { url, options } of [requests[0], requests[2]]) {
-    assert.equal(url.href, "https://api.openrouteservice.org/v2/directions/driving-car/geojson");
+    assert.equal(url.href, "https://api.heigit.org/openrouteservice/v2/directions/driving-car/geojson");
     assert.equal(options.headers.Authorization, "fixture-key");
     assert.deepEqual(JSON.parse(options.body), { coordinates: [startPosition, pickupPosition], instructions: true });
   }
 
-  addressMatches = false;
+  addressResponse = { features: [] };
   await assert.rejects(() => route(collector, "Unknown Address"), { status: 404, message: /Starting address not found/ });
+  addressResponse = { features: [{ ...geocoder.features[0], properties: { match_type: "fallback" } }] };
+  const requestCount = requests.length;
+  await assert.rejects(() => route(collector, "Ambiguous Address"), { status: 404, message: /Starting address not found/ });
+  assert.equal(requests.length, requestCount + 1);
   answer = () => Response.json({ features: [{ ...providerRoute.features[0],
     properties: { summary: providerRoute.features[0].properties.summary },
   }] });

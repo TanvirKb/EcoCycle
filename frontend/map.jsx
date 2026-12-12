@@ -8,6 +8,11 @@ import { api, Field } from "./ui.jsx";
 const dhaka = [23.8103, 90.4125];
 const markerUrl = typeof markerAsset === "string" ? markerAsset : markerAsset.src;
 
+function pointFromMap(position) {
+  const { lat, lng } = position.wrap();
+  return { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) };
+}
+
 export function isMapPoint(point) {
   const { lat, lng } = point ?? {};
   return Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
@@ -27,7 +32,7 @@ export function locate() {
   });
 }
 
-export function PickupMap({ point, onSelect, routePath }) {
+export function PickupMap({ point, onSelect, routePath, origin, onSelectOrigin }) {
   const container = useRef(null);
   const [layers, setLayers] = useState(null);
   const [error, setError] = useState("");
@@ -63,12 +68,8 @@ export function PickupMap({ point, onSelect, routePath }) {
         radius: 8, color: "white", fillColor: "#226345", fillOpacity: 1, weight: 2, interactive: false,
       });
       if (onSelect) {
-        const updatePin = (position) => {
-          const { lat, lng } = position.wrap();
-          onSelect({ lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) });
-        };
-        map.on("click", ({ latlng }) => updatePin(latlng));
-        marker.on("dragend", () => updatePin(marker.getLatLng()));
+        map.on("click", ({ latlng }) => onSelect(pointFromMap(latlng)));
+        marker.on("dragend", () => onSelect(pointFromMap(marker.getLatLng())));
       }
       const route = polyline([], { color: "#226345", weight: 5, interactive: false }).addTo(map);
       const routeStart = circleMarker(dhaka, {
@@ -86,27 +87,50 @@ export function PickupMap({ point, onSelect, routePath }) {
 
   const lat = point?.lat;
   const lng = point?.lng;
+  const originLat = origin?.lat;
+  const originLng = origin?.lng;
+
+  useEffect(() => {
+    if (!layers || !onSelectOrigin) return;
+    const { map } = layers;
+    const chooseOrigin = ({ latlng }) => onSelectOrigin(pointFromMap(latlng));
+    map.on("click", chooseOrigin);
+    return () => { map.off("click", chooseOrigin); };
+  }, [layers, onSelectOrigin]);
+
   useEffect(() => {
     if (!layers) return;
-    const { map, marker, route, routeStart } = layers;
-    const hasPoint = isMapPoint({ lat, lng });
-    if (hasPoint) marker.setLatLng([lat, lng]).addTo(map);
-    else marker.remove();
-    route.setLatLngs(routePath || []);
-    if (routePath?.length) {
-      routeStart.setLatLng(routePath[0]).addTo(map);
-      const bounds = route.getBounds();
-      if (hasPoint) bounds.extend([lat, lng]);
-      map.fitBounds(bounds, { padding: [20, 20], maxZoom: 17 });
-    } else {
-      routeStart.remove();
-      if (hasPoint) map.panTo([lat, lng]);
-    }
-  }, [layers, lat, lng, routePath]);
+    const { map, marker } = layers;
+    if (isMapPoint({ lat, lng })) {
+      marker.setLatLng([lat, lng]).addTo(map);
+      map.panTo([lat, lng]);
+    } else marker.remove();
+  }, [layers, lat, lng]);
 
+  useEffect(() => {
+    if (!layers) return;
+    const { map, route, routeStart } = layers;
+    const selectedOrigin = isMapPoint({ lat: originLat, lng: originLng }) ? [originLat, originLng] : null;
+    const start = selectedOrigin ?? routePath?.[0];
+    route.setLatLngs(routePath || []);
+    if (start) routeStart.setLatLng(start).addTo(map);
+    else routeStart.remove();
+    if (routePath?.length) {
+      const bounds = route.getBounds();
+      if (isMapPoint({ lat, lng })) bounds.extend([lat, lng]);
+      if (selectedOrigin) bounds.extend(selectedOrigin);
+      map.fitBounds(bounds, { padding: [20, 20], maxZoom: 17 });
+    }
+  }, [layers, lat, lng, originLat, originLng, routePath]);
+
+  const mapLabel = onSelectOrigin ? "Select a starting point on the map"
+    : onSelect ? "Select a pickup point on the map" : "Pickup location map";
   return <div className="map-frame">
-    {error && <p className="message error" role="alert">{error}{onSelect && " You can still enter coordinates below."}</p>}
-    <div ref={container} className="map-canvas" aria-label={onSelect ? "Select a pickup point on the map" : "Pickup location map"} />
+    {error && <p className="message error" role="alert">{error}
+      {onSelect && " You can still enter coordinates below."}
+      {onSelectOrigin && " You can still use a starting address or coordinates."}
+    </p>}
+    <div ref={container} className="map-canvas" aria-label={mapLabel} />
   </div>;
 }
 

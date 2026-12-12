@@ -54,8 +54,8 @@ function fixture() {
         for (const job of selected) Object.assign(job, $set);
         return { modifiedCount: selected.length };
       },
-      findOneAndUpdate: async (query, { $set }) => {
-        const job = [...jobs.values()].filter((item) => matches(item, query)).sort((a, b) => a.dueAt - b.dueAt)[0];
+      findOneAndUpdate: async (query, { $set }, { sort }) => {
+        const job = [...jobs.values()].filter((item) => matches(item, query)).sort((a, b) => (a.dueAt - b.dueAt) * sort.dueAt)[0];
         if (!job) return null;
         Object.assign(job, $set);
         return structuredClone(job);
@@ -191,10 +191,11 @@ test("SendGrid delivery claims once, retries explicit transient errors, and leav
   await dispatchEmails(db);
   assert.equal(retryJob.state, "queued");
   assert.equal(retryJob.attempts, 2);
-  response = () => new Response(null, { status: 403 });
+  response = () => Response.json({ errors: [{ message: "The from address does not match a verified Sender Identity." }] }, { status: 403 });
   retryJob.dueAt = new Date(0);
   await dispatchEmails(db);
   assert.equal(retryJob.state, "failed");
+  assert.equal(retryJob.failure, "SendGrid sender not verified");
   assert.equal(retryPickup.status, "pending");
 
   const uncertainPickup = await create();
@@ -233,4 +234,13 @@ test("SendGrid delivery claims once, retries explicit transient errors, and leav
   await dispatchEmails(db);
   assert.equal(sent.length, beforeStale);
   assert.ok(staleReminders.every((reminder) => reminder.state === "cancelled"));
+
+  const backlog = await create();
+  const [olderEmail] = forEvent(jobs, "requested", backlog);
+  olderEmail.dueAt = new Date(0);
+  const current = await create();
+  const [currentEmail] = forEvent(jobs, "requested", current);
+  assert.deepEqual(await dispatchEmails(db, 3, { pickupId: current._id }), { sent: 1, configured: true });
+  assert.equal(currentEmail.state, "sent");
+  assert.equal(olderEmail.state, "queued");
 });

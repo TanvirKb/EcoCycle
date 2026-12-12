@@ -10,6 +10,7 @@ const date = z.iso.datetime({ offset: true }).transform((value) => new Date(valu
 export const categorySchema = z.object({
   name: title, recyclable: z.boolean(), active: z.boolean(), pointsPerKg: points,
 });
+export const categoryUpdateSchema = z.union([categorySchema, z.strictObject({ active: z.boolean() })]);
 export const rewardSchema = z.object({
   title, description: notes, points: points.min(1), active: z.boolean(),
 });
@@ -31,7 +32,7 @@ export const reviewSchema = z.object({
 export async function saveProgram(db, user, type, data, programId = null) {
   requireRole(user, "admin");
   const collection = db.collection(type);
-  if (type === "categories") {
+  if (type === "categories" && "name" in data) {
     data = { ...data, nameKey: data.name.toLowerCase(), pointsPerKg: data.recyclable ? data.pointsPerKg : 0 };
   }
   if (type === "campaigns") {

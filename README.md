@@ -18,7 +18,7 @@ If the seed reports that the network cannot look up Atlas, go back to **Connect 
 | Integration | Configuration |
 | --- | --- |
 | Leaflet | The map uses OpenStreetMap tiles and needs no key. Customers can pin a point, use device location, or enter coordinates. [Leaflet guide](https://leafletjs.com/examples-v1/quick-start/) · [OpenStreetMap tile policy](https://operations.osmfoundation.org/policies/tiles/) |
-| OpenRouteService | Set `OPENROUTESERVICE_API_KEY`. Collectors can start from their device location or a typed address. The app displays the route, distance, duration, and turn-by-turn instructions. [OpenRouteService API](https://api.openrouteservice.org/) |
+| OpenRouteService | Set `OPENROUTESERVICE_API_KEY`. Collectors can start from their device location or a typed address. The app displays the route, distance, duration, and turn-by-turn instructions. [OpenRouteService API](https://openrouteservice.org/dev/#/api-docs) |
 | SendGrid | Set `SENDGRID_API_KEY` with Mail Send permission and set `SENDGRID_FROM_EMAIL` to your verified sender address. [SendGrid Mail Send API](https://www.twilio.com/docs/sendgrid/api-reference/mail-send/mail-send) |
 | Gemini | Set `GEMINI_API_KEY`. The default `GEMINI_MODEL` is `gemini-3.5-flash-lite`. When the customer requests a suggestion, the app sends the photo and the active category names to Gemini. The customer can use the suggestion or choose a category manually. [Gemini image inputs](https://aistudio.google.com/docs/image-understanding) |
 
@@ -30,7 +30,7 @@ Set `SENDGRID_API_KEY` with Mail Send permission and `SENDGRID_FROM_EMAIL` to a 
 
 Customers can drop and drag a Leaflet pin, use device location, or enter coordinates manually. They confirm the point and address before reviewing the pickup request. Browser geolocation requires HTTPS or localhost. With `OPENROUTESERVICE_API_KEY` set, the customer-only `POST /api/pickup-address` accepts JSON `{ "lat": 23.8103, "lng": 90.4125 }` and returns `{ "address": "…" }` or `{ "address": null }` when there is no usable result. Manual and saved addresses work without the lookup.
 
-Approved collectors can open **Driving route** from an accepted pickup, including one that is on the way or already collected. They can start from browser geolocation, an address, or entered coordinates. **Recalculate route** repeats the last request and refreshes geolocation if it was used. The existing `POST /api/pickups/:id/route` accepts JSON with `origin` as an address or a numeric `{ "lat": 23.8103, "lng": 90.4125 }` object. It reads the destination from the pickup and returns `distanceMeters`, `durationSeconds`, `path` in Leaflet latitude–longitude order, and `steps` when supplied by OpenRouteService. Configure the server-side `OPENROUTESERVICE_API_KEY` to enable this endpoint.
+Approved collectors can open **Driving route** from an accepted pickup, including one that is on the way or already collected. They can start from browser geolocation, an address, entered coordinates, or a map pin. Choose **Select on map**, click the map to place the blue starting pin, and select **Get route**. The green marker remains at the pickup point. **Recalculate route** repeats the last request and refreshes geolocation if it was used. The existing `POST /api/pickups/:id/route` accepts JSON with `origin` as an address or a numeric `{ "lat": 23.8103, "lng": 90.4125 }` object. It reads the destination from the pickup and returns `distanceMeters`, `durationSeconds`, `path` in Leaflet latitude–longitude order, and `steps` when supplied by OpenRouteService. Configure the server-side `OPENROUTESERVICE_API_KEY` to enable this endpoint.
 
 ## Workflows
 
@@ -40,7 +40,11 @@ Approved collectors can open **Driving route** from an accepted pickup, includin
 | Collector | Set weekly availability, accept or decline assignments after approval, get driving directions, record actual waste quantities by category, update pickup status, and filter private performance reports. |
 | Administrator | Approve or reject collector applications, assign pickups, manage categories and point rates, configure campaigns and rewards, respond to complaints, and filter recycling analytics by date range. |
 
-Pickup slots are 30 minutes in `APP_TIME_ZONE` (default `Asia/Dhaka`). Admins assign an approved collector with matching availability. Declining or rescheduling returns the pickup to Pending for reassignment. Points are calculated from the collected kilograms and the active category rules at the time the collector records the waste. A campaign can add bonus points when an eligible pickup is requested during its period and completed with qualifying waste.
+Pickup slots are 30 minutes in `APP_TIME_ZONE` (default `Asia/Dhaka`). Admins assign an approved collector with matching availability. Declining or rescheduling returns the pickup to Pending for reassignment.
+
+Admins manage categories in **Waste categories**. The existing dashboard lists every category for admins and only active categories for customers. Admins create categories with `POST /api/categories` and edit them with `PATCH /api/categories/:id`. The edit endpoint also accepts `{ "active": false }` or `{ "active": true }` to change visibility alone. Category names are unique regardless of case, and points per kilogram must be a whole number from 0 to 100,000.
+
+Deactivating a category hides it from new pickup requests. The collector can still record it on existing pickups. Newly recorded collections capture the recyclable flag, rate, and calculated points at collection time. Non-recyclable materials earn zero base and campaign points. Completion uses the recorded calculation even if the rule changes in the meantime. Older recorded collections and completed awards retain their existing values and campaign eligibility rules.
 
 ## Project structure
 

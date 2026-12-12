@@ -18,8 +18,8 @@ test("reverse lookup returns a usable address and tolerates missing or failed re
   let response = Response.json({ features: [{ properties: { label: "  10 Test Road  " } }] });
   t.mock.method(globalThis, "fetch", async (input) => {
     const url = new URL(input);
-    assert.equal(url.origin, "https://api.openrouteservice.org");
-    assert.equal(url.pathname, "/geocode/reverse");
+    assert.equal(url.origin, "https://api.heigit.org");
+    assert.equal(url.pathname, "/pelias/v1/reverse");
     assert.equal(url.searchParams.get("point.lat"), String(point.lat));
     assert.equal(url.searchParams.get("point.lon"), String(point.lng));
     assert.equal(url.searchParams.get("size"), "1");

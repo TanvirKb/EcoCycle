@@ -44,7 +44,7 @@ function pickupFixture() {
     db: { collection: (name) => collections[name] },
   };
   const act = (input) => updatePickup(connection, collector, pickup._id, actionSchema.parse(input));
-  return { pickup, customer, ledger, act };
+  return { pickup, customer, ledger, categories, act };
 }
 
 test("completion credits actual recyclable weight exactly once and records the award", async () => {
@@ -81,10 +81,41 @@ test("collection keeps whole-point flooring and supports small quantities", asyn
 
 test("a non-recyclable pickup completes without a balance or history entry", async () => {
   const { pickup, customer, ledger, act } = pickupFixture();
+  pickup.categoryId = organicId;
+  pickup.campaigns = [{ bonus: 50 }];
   await act({ action: "collect", quantities: [{ categoryId: organicId, quantity: 30 }], notes: "" });
   await act({ action: "complete" });
   assert.equal(pickup.status, "completed");
   assert.equal(pickup.earnedPoints, 0);
   assert.equal(customer.points, 12);
   assert.equal(ledger.length, 0);
+});
+
+test("deactivation and later rule changes preserve the collection reward snapshot", async () => {
+  const { pickup, customer, ledger, categories, act } = pickupFixture();
+  const [paper] = categories;
+  paper.active = false;
+  pickup.campaigns = [{ bonus: 5 }];
+  await act({ action: "collect", quantities: [{ categoryId: paperId, quantity: 0.29 }], notes: "" });
+  const [entry] = pickup.collection.entries;
+  assert.equal(entry.recyclable, true);
+  assert.equal(entry.pointsPerKg, 100);
+  assert.equal(entry.points, 29);
+  Object.assign(paper, { name: "Renamed", recyclable: false, pointsPerKg: 0 });
+  await act({ action: "complete" });
+  assert.equal(entry.name, "Paper");
+  assert.equal(pickup.earnedPoints, 34);
+  assert.equal(customer.points, 46);
+  assert.equal(ledger[0].campaignPoints, 5);
+});
+
+test("previously recorded collections keep their stored points and original campaign eligibility", async () => {
+  const { pickup, ledger, act } = pickupFixture();
+  Object.assign(pickup, {
+    status: "collected",
+    collection: { entries: [{ categoryId: paperId, name: "Paper", quantity: 1, points: 3 }] },
+    campaigns: [{ bonus: 5 }],
+  });
+  await act({ action: "complete" });
+  assert.equal(ledger[0].points, 8);
 });

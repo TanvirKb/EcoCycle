@@ -14,7 +14,7 @@ import {
   pickupSchema, routeSchema, updatePickup,
 } from "./pickups.js";
 import {
-  campaignSchema, categorySchema, complaintResponseSchema, complaintSchema, createComplaint, createReview,
+  campaignSchema, categorySchema, categoryUpdateSchema, complaintResponseSchema, complaintSchema, createComplaint, createReview,
   redeemReward, respondToComplaint, reviewSchema, rewardSchema, saveProgram, verifyCollector, verifySchema,
 } from "./programs.js";
 import { report } from "./reports.js";
@@ -122,7 +122,7 @@ async function handleTopLevelRequest(request, connection, user, section) {
     }
     if (section === "pickups") {
       const result = await createPickup(connection, user, await readBody(request, pickupSchema));
-      scheduleEmailDelivery(db);
+      scheduleEmailDelivery(db, result._id);
       return json(result, 201);
     }
     if (section === "complaints") return json(await createComplaint(db, user, await readBody(request, complaintSchema)), 201);
@@ -144,7 +144,7 @@ async function updateResource(request, connection, user, section, item) {
   const itemId = checkedId(item);
   if (section === "pickups") {
     const result = await updatePickup(connection, user, itemId, await readBody(request, actionSchema));
-    scheduleEmailDelivery(db);
+    scheduleEmailDelivery(db, itemId);
     return json(result);
   }
   if (section === "collectors") {
@@ -155,7 +155,8 @@ async function updateResource(request, connection, user, section, item) {
     return json(await respondToComplaint(db, user, itemId, await readBody(request, complaintResponseSchema)));
   }
   if (programTypes.includes(section)) {
-    return json(await saveProgram(db, user, section, await readBody(request, programSchemas[section]), itemId));
+    const schema = section === "categories" ? categoryUpdateSchema : programSchemas[section];
+    return json(await saveProgram(db, user, section, await readBody(request, schema), itemId));
   }
 }
 
@@ -174,9 +175,9 @@ async function handleResourceAction(request, connection, user, section, item, su
   }
 }
 
-function scheduleEmailDelivery(db) {
+function scheduleEmailDelivery(db, pickupId) {
   if (emailConfigured()) {
-    after(() => dispatchEmails(db, 2).catch(() => console.error("EcoCycle email dispatch failed")));
+    after(() => dispatchEmails(db, 3, { pickupId }).catch(() => console.error("EcoCycle email dispatch failed")));
   }
 }
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Navigation } from "lucide-react";
 import { isMapPoint, locate, PickupMap } from "./map.jsx";
 import { api, Field, Select } from "./ui.jsx";
@@ -10,8 +10,30 @@ export default function RoutePlanner({ pickup }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [originType, setOriginType] = useState("address");
+  const [mapOrigin, setMapOrigin] = useState(null);
   const [lastRequest, setLastRequest] = useState(null);
   const hasDestination = isMapPoint(pickup.point);
+  const choosingMapOrigin = originType === "map";
+  const displayedOrigin = route
+    ? (lastRequest?.fromMap ? lastRequest.origin : null)
+    : (choosingMapOrigin ? mapOrigin : null);
+
+  const selectMapOrigin = useCallback((point) => {
+    if (!isMapPoint(point)) return;
+    setMapOrigin(point);
+    setRoute(null);
+    setLastRequest(null);
+    setError("");
+  }, []);
+
+  function changeOriginType(type) {
+    setOriginType(type);
+    setError("");
+    if (type === "map") {
+      setRoute(null);
+      setLastRequest(null);
+    }
+  }
 
   async function load(request) {
     setBusy(true);
@@ -25,7 +47,7 @@ export default function RoutePlanner({ pickup }) {
       setRoute(await api(`pickups/${pickup._id}/route`, "POST", { origin }));
     } catch (failure) {
       setError(locating
-        ? `${failure.message} You can enter a starting address or coordinates.`
+        ? `${failure.message} You can choose a starting point on the map or enter an address or coordinates.`
         : failure.message);
     } finally {
       setBusy(false);
@@ -34,6 +56,14 @@ export default function RoutePlanner({ pickup }) {
 
   function submitOrigin(event) {
     event.preventDefault();
+    if (choosingMapOrigin) {
+      if (!mapOrigin) {
+        setError("Click the map to choose a starting point.");
+        return;
+      }
+      load({ origin: mapOrigin, fromMap: true });
+      return;
+    }
     const fields = new FormData(event.currentTarget);
     if (originType === "address") {
       const origin = fields.get("origin").trim();
@@ -57,22 +87,28 @@ export default function RoutePlanner({ pickup }) {
   return <div className="card-subsection stack">
     <h4>Driving route</h4>
     {hasDestination ? <>
-      <PickupMap point={pickup.point} routePath={route?.path} />
+      <PickupMap point={pickup.point} routePath={route?.path} origin={displayedOrigin}
+        onSelectOrigin={choosingMapOrigin && !busy ? selectMapOrigin : undefined} />
       <form className="stack" onSubmit={submitOrigin}>
         <div className="row">
           <Field label="Starting point">
-            <Select value={originType} disabled={busy} onChange={(event) => { setOriginType(event.target.value); setError(""); }}>
+            <Select value={originType} disabled={busy} onChange={(event) => changeOriginType(event.target.value)}>
               <option value="address">Address</option>
+              <option value="map">Select on map</option>
               <option value="coordinates">Coordinates</option>
             </Select>
           </Field>
           {originType === "address"
             ? <Field label="Starting address"><input name="origin" required minLength={5} maxLength={240} /></Field>
-            : <>
+            : originType === "coordinates" && <>
               <Field label="Starting latitude"><input name="latitude" type="number" required min="-90" max="90" step="any" /></Field>
               <Field label="Starting longitude"><input name="longitude" type="number" required min="-180" max="180" step="any" /></Field>
             </>}
         </div>
+        {choosingMapOrigin && <p role="status" className="muted">
+          {mapOrigin ? `Starting point · ${mapOrigin.lat}, ${mapOrigin.lng}. Click the map again to change it.`
+            : "Click the map above to place a blue starting pin. The green marker is the pickup point."}
+        </p>}
         <div className="row">
           <button className="button small" disabled={busy}><Navigation size={16} /> Get route</button>
           <button type="button" className="button small" disabled={busy} onClick={() => load({ current: true })}>Use current location</button>

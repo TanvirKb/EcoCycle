@@ -110,16 +110,21 @@ async function collectionDetails(db, session, quantities, notes) {
   const categoriesById = new Map(categories.map((category) => [category._id, category]));
   const entries = quantities.map(({ categoryId, quantity }) => {
     const category = categoriesById.get(categoryId);
+    const recyclable = category.recyclable === true;
+    const pointsPerKg = recyclable ? category.pointsPerKg : 0;
     return {
-      categoryId, name: category.name, quantity,
-      points: category.active && category.recyclable ? pointsForWeight(quantity, category.pointsPerKg) : 0,
+      categoryId, name: category.name, quantity, recyclable, pointsPerKg,
+      points: pointsForWeight(quantity, pointsPerKg),
     };
   });
   return { entries, notes };
 }
 
 async function awardPoints(db, session, pickup) {
-  const eligible = pickup.collection.entries.some(({ categoryId }) => categoryId === pickup.categoryId);
+  // Entries recorded before recyclable was captured retain their original campaign eligibility.
+  const eligible = pickup.collection.entries.some(({ categoryId, recyclable }) =>
+    categoryId === pickup.categoryId && recyclable !== false
+  );
   const campaignPoints = eligible ? pickup.campaigns.reduce((sum, { bonus }) => sum + bonus, 0) : 0;
   const total = pickup.collection.entries.reduce((sum, { points }) => sum + points, campaignPoints);
   if (!total) return 0;
