@@ -44,7 +44,7 @@ Pickup slots are 30 minutes in `APP_TIME_ZONE` (default `Asia/Dhaka`). Admins as
 
 Admins manage categories in **Waste categories**. The existing dashboard lists every category for admins and only active categories for customers. Admins create categories with `POST /api/categories` and edit them with `PATCH /api/categories/:id`. The edit endpoint also accepts `{ "active": false }` or `{ "active": true }` to change visibility alone. Category names are unique regardless of case, and points per kilogram must be a whole number from 0 to 100,000.
 
-Deactivating a category hides it from new pickup requests. The collector can still record it on existing pickups. Newly recorded collections capture the recyclable flag, rate, and calculated points at collection time. Non-recyclable materials earn zero base and campaign points. Completion uses the recorded calculation even if the rule changes in the meantime. Older recorded collections and completed awards retain their existing values and campaign eligibility rules.
+Deactivating a category hides it from new pickup requests. The collector can still record it on existing pickups. New requests save the recyclable flag and rate for the selected category. Additional materials and older requests without a saved rule use the rule in place when the collector records the actual weight. Non-recyclable materials earn zero base points, and campaign bonuses require eligible recyclable waste. Completion uses the recorded calculation. Older recorded collections and completed awards keep their existing values and campaign eligibility rules.
 
 ## Project structure
 

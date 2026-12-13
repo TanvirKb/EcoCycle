@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { actionSchema, updatePickup } from "../backend/pickups.js";
+import { actionSchema, createPickup, updatePickup } from "../backend/pickups.js";
 
 const paperId = "3d93ff9f-9e04-4c96-82ec-e2e4542afd41";
 const organicId = "71f1bb21-39ba-424a-b5e8-2d8a026c44c5";
 const collector = { _id: "collector", role: "collector", status: "active", name: "Collector" };
 
-function pickupFixture() {
-  const pickup = {
+function pickupFixture({ newRequest = false } = {}) {
+  const pickup = newRequest ? {} : {
     _id: "pickup", status: "on the way", categoryId: paperId, categoryName: "Paper",
     collectorId: collector._id, customerId: "customer", customerEmail: "customer@example.test",
     estimate: 50, scheduledAt: new Date(), history: [], campaigns: [],
@@ -21,9 +21,12 @@ function pickupFixture() {
   const collections = {
     categories: {
       find: (query) => ({ toArray: async () => categories.filter(({ _id }) => query._id.$in.includes(_id)) }),
+      findOne: async ({ _id, active }) => categories.find((category) => category._id === _id && category.active === active),
     },
+    campaigns: { find: () => ({ toArray: async () => [] }) },
     pickups: {
       findOne: async () => structuredClone(pickup),
+      insertOne: async (record) => { Object.assign(pickup, record); },
       updateOne: async (query, update) => {
         assert.equal(query._id, pickup._id);
         Object.assign(pickup, update.$set);
@@ -44,8 +47,43 @@ function pickupFixture() {
     db: { collection: (name) => collections[name] },
   };
   const act = (input) => updatePickup(connection, collector, pickup._id, actionSchema.parse(input));
-  return { pickup, customer, ledger, categories, act };
+  const request = (categoryId) => createPickup(connection, {
+    _id: "customer", role: "customer", name: "Customer", email: "customer@example.test",
+  }, {
+    categoryId, estimate: 2, scheduledAt: new Date(), address: "10 Test Road", point: { lat: 23.81, lng: 90.41 },
+  });
+  return { pickup, customer, ledger, categories, act, request };
 }
+
+test("new requests retain the booked category rate when it is changed or deactivated before collection", async () => {
+  const { pickup, categories, act, request, ledger } = pickupFixture({ newRequest: true });
+  await request(paperId);
+  const [paper, organic] = categories;
+  Object.assign(paper, { name: "Renamed", active: false, recyclable: false, pointsPerKg: 0 });
+  Object.assign(organic, { recyclable: true, pointsPerKg: 4 });
+  Object.assign(pickup, { status: "on the way", collectorId: collector._id });
+  await act({ action: "collect", quantities: [
+    { categoryId: paperId, quantity: 2 },
+    { categoryId: organicId, quantity: 3 },
+  ], notes: "" });
+  assert.deepEqual(pickup.collection.entries.map(({ name, points }) => [name, points]), [
+    ["Paper", 200],
+    ["Organic", 12],
+  ]);
+  await act({ action: "complete" });
+  assert.equal(ledger[0].points, 212);
+});
+
+test("a request booked as non-recyclable stays ineligible if the category later becomes recyclable", async () => {
+  const { pickup, categories, act, request, ledger } = pickupFixture({ newRequest: true });
+  await request(organicId);
+  Object.assign(categories[1], { recyclable: true, pointsPerKg: 5 });
+  Object.assign(pickup, { status: "on the way", collectorId: collector._id, campaigns: [{ bonus: 10 }] });
+  await act({ action: "collect", quantities: [{ categoryId: organicId, quantity: 3 }], notes: "" });
+  await act({ action: "complete" });
+  assert.equal(pickup.earnedPoints, 0);
+  assert.equal(ledger.length, 0);
+});
 
 test("completion credits actual recyclable weight exactly once and records the award", async () => {
   const { pickup, customer, ledger, act } = pickupFixture();
