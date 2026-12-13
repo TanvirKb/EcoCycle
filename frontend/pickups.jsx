@@ -66,7 +66,7 @@ function PickupCard({ pickup, data, mutate }) {
         <h3>{pickup.categoryName} pickup</h3>
         <p className="muted">{pickup.estimate} kg estimated{role !== "customer" && ` · ${pickup.customerName}`}</p>
       </div></div>
-      <Badge value={pickup.status} />
+      <span aria-live="polite"><Badge value={pickup.status} /></span>
     </div>
     <div className="pickup-meta">
       <span><CalendarDays size={17} /> {displayDate(pickup.scheduledAt, timeZone)}</span>
@@ -132,7 +132,8 @@ function PickupCard({ pickup, data, mutate }) {
         <h4>Tracking history</h4>
         <ol className="timeline">{[...pickup.history].reverse().map(({ at, status, event, actor, scheduledAt }, index) =>
           <li key={`${at}-${index}`}><strong>{event}</strong> <Badge value={status} />
-            <div className="muted">{actor} · {displayDate(at, timeZone)}{event === "rescheduled" && ` · New slot ${displayDate(scheduledAt, timeZone)}`}</div>
+            <div className="muted">{actor} · <time dateTime={new Date(at).toISOString()}>{displayDate(at, timeZone)}</time>
+              {event === "rescheduled" && scheduledAt && ` · New slot ${displayDate(scheduledAt, timeZone)}`}</div>
           </li>)}</ol>
       </div>
     </div>}

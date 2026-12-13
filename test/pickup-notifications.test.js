@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { dispatchEmails, queuePickupEmails, validCronAuthorization } from "../backend/notifications.js";
-import { createPickup, updatePickup } from "../backend/pickups.js";
+import { createPickup, listPickups, updatePickup } from "../backend/pickups.js";
 
 const customer = { _id: "customer", role: "customer", name: "Ava <Test>", email: "customer@example.test" };
 const collector = {
@@ -31,6 +31,10 @@ function fixture() {
   const collections = {
     pickups: {
       insertOne: async (pickup) => pickups.push(pickup),
+      find: (query, { projection }) => {
+        assert.equal(projection["history.actorId"], 0);
+        return { sort: () => ({ toArray: async () => pickups.filter((item) => matches(item, query)) }) };
+      },
       findOne: async (query) => structuredClone(pickups.find((pickup) => matches(pickup, query))),
       updateOne: async (query, { $set, $push }) => {
         const pickup = pickups.find((item) => matches(item, query));
@@ -84,6 +88,43 @@ function fixture() {
 const forEvent = (jobs, event, pickup) => [...jobs.values()].filter((job) => job.event === event && job.pickupId === pickup._id);
 const recipients = (jobs) => jobs.map(({ to }) => to).sort();
 const both = [customer.email, collector.email].sort();
+
+test("pickup tracking records each actor and timestamp while enforcing ownership and lifecycle", async () => {
+  const { db, create, act } = fixture();
+  const pickup = await create();
+  const otherCollector = { ...collector, _id: "other-collector" };
+  assert.equal((await listPickups(db, customer))[0].status, "pending");
+  assert.deepEqual(await listPickups(db, collector), []);
+  await act(pickup, admin, "assign", { collectorId: collector._id });
+  assert.equal((await listPickups(db, collector))[0].status, "assigned");
+  assert.deepEqual(await listPickups(db, otherCollector), []);
+  await assert.rejects(() => act(pickup, otherCollector, "accept"), { status: 404 });
+  await assert.rejects(() => act(pickup, { ...collector, status: "pending" }, "accept"), { status: 403 });
+  await assert.rejects(() => act(pickup, customer, "accept"), { status: 403 });
+  await assert.rejects(() => act(pickup, collector, "complete"), { status: 409 });
+  for (const [action, status, fields] of [
+    ["accept", "accepted"],
+    ["depart", "on the way"],
+    ["collect", "collected", { quantities: [{ categoryId: category._id, quantity: 4 }], notes: "" }],
+    ["complete", "completed"],
+  ]) {
+    await act(pickup, collector, action, fields);
+    assert.equal((await listPickups(db, customer))[0].status, status);
+  }
+  assert.deepEqual(pickup.history.map(({ status }) => status),
+    ["pending", "assigned", "accepted", "on the way", "collected", "completed"]);
+  assert.deepEqual(pickup.history.map(({ actorId }) => actorId),
+    [customer._id, admin._id, collector._id, collector._id, collector._id, collector._id]);
+  assert.ok(pickup.history.every(({ actor, at }, index, entries) =>
+    actor && at instanceof Date && Number.isFinite(+at) && (index === 0 || at >= entries[index - 1].at)));
+  await assert.rejects(() => act(pickup, collector, "cancel"), { status: 409 });
+  const cancelled = await create();
+  await act(cancelled, admin, "assign", { collectorId: collector._id });
+  await act(cancelled, collector, "accept");
+  await act(cancelled, collector, "cancel");
+  assert.equal(cancelled.history.at(-1).status, "cancelled");
+  assert.equal(cancelled.history.at(-1).actorId, collector._id);
+});
 
 test("pickup events queue personalized templates and invalidate superseded reminders", async () => {
   const { db, jobs, session, create, act } = fixture();
