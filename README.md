@@ -44,7 +44,9 @@ Pickup slots are 30 minutes in `APP_TIME_ZONE` (default `Asia/Dhaka`). Admins as
 
 Admins manage categories in **Waste categories**. The existing dashboard lists every category for admins and only active categories for customers. Admins create categories with `POST /api/categories` and edit them with `PATCH /api/categories/:id`. The edit endpoint also accepts `{ "active": false }` or `{ "active": true }` to change visibility alone. Category names are unique regardless of case, and points per kilogram must be a whole number from 0 to 100,000.
 
-Deactivating a category hides it from new pickup requests. The collector can still record it on existing pickups. New requests save the recyclable flag and rate for the selected category. Additional materials and older requests without a saved rule use the rule in place when the collector records the actual weight. Non-recyclable materials earn zero base points, and campaign bonuses require eligible recyclable waste. Completion uses the recorded calculation. Older recorded collections and completed awards keep their existing values and campaign eligibility rules.
+On an assigned pickup marked **On the Way**, the collector selects **Record collection** and enters the actual weight in kilograms for each material, plus optional notes. **Pickups → With collected waste records** lets customers and collectors find saved records, including pickups that earned zero points.
+
+Deactivating a category hides it from new requests. The collector can still identify that material in the collection record. The requested category uses the recyclable flag and rate saved when the pickup was booked. Additional materials and older requests without a saved rule use the category settings at collection. Those materials earn points only when the category is active and recyclable. Non-recyclable materials earn zero points. Completion uses the recorded calculation, and a campaign bonus requires an eligible entry for the requested category. Older recorded collections and completed awards keep their original values and campaign eligibility.
 
 ## Project structure
 

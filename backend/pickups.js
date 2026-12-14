@@ -23,7 +23,7 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("depart") }),
   z.object({ action: z.literal("collect"), quantities: z.array(z.object({
     categoryId: id, quantity,
-  })).min(1).max(30), notes }),
+  })).min(1).max(30), notes: notes.default("") }),
   z.object({ action: z.literal("complete") }),
   z.object({ action: z.literal("cancel") }),
 ]);
@@ -35,7 +35,7 @@ const visibleTo = (user) => {
   if (user.role === "admin") return {};
   return user.role === "customer" ? { customerId: user._id } : { collectorId: user._id };
 };
-const privatePickupFields = { customerEmail: 0, collectorEmail: 0, "history.actorId": 0 };
+const privatePickupFields = { customerEmail: 0, collectorEmail: 0, categoryRewardRule: 0 };
 
 export function listPickups(db, user) {
   return db.collection("pickups").find(visibleTo(user), { projection: privatePickupFields })
@@ -117,19 +117,21 @@ async function collectionDetails(db, session, pickup, quantities, notes) {
   const entries = quantities.map(({ categoryId, quantity }) => {
     const category = categoriesById.get(categoryId);
     const savedRule = categoryId === pickup.categoryId && pickup.categoryRewardRule;
-    const rule = savedRule || rewardRule(category);
+    const { recyclable, pointsPerKg } = savedRule || rewardRule(category);
+    const rewardEligible = recyclable && Boolean(savedRule || category.active);
     return {
-      categoryId, name: savedRule ? pickup.categoryName : category.name, quantity, ...rule,
-      points: pointsForWeight(quantity, rule.pointsPerKg),
+      categoryId, name: savedRule ? pickup.categoryName : category.name, quantity,
+      recyclable, pointsPerKg, rewardEligible,
+      points: rewardEligible ? pointsForWeight(quantity, pointsPerKg) : 0,
     };
   });
-  return { entries, notes };
+  return { entries, notes, recordedAt: new Date() };
 }
 
 async function awardPoints(db, session, pickup) {
-  // Entries recorded before recyclable was captured retain their original campaign eligibility.
-  const eligible = pickup.collection.entries.some(({ categoryId, recyclable }) =>
-    categoryId === pickup.categoryId && recyclable !== false
+  // Older entries use the eligibility information available when they were recorded.
+  const eligible = pickup.collection.entries.some(({ categoryId, recyclable, rewardEligible }) =>
+    categoryId === pickup.categoryId && (rewardEligible ?? (recyclable !== false))
   );
   const campaignPoints = eligible ? pickup.campaigns.reduce((sum, { bonus }) => sum + bonus, 0) : 0;
   const total = pickup.collection.entries.reduce((sum, { points }) => sum + points, campaignPoints);
