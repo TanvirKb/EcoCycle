@@ -88,6 +88,9 @@ export async function handle(request, context) {
     return response ?? json({ error: "Endpoint not found." }, 404);
   } catch (error) {
     if (error instanceof HttpError) return json({ error: error.message }, error.status);
+    if (error.code === 11000 && error.keyPattern?.nameKey) {
+      return json({ error: "A waste category with this name already exists." }, 409);
+    }
     if (error.code === 11000) return json({
       error: error.keyPattern?.collectorId ? "The collector already has a pickup at that time." : "This email or name is already in use.",
     }, 409);

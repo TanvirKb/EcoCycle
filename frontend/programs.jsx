@@ -99,7 +99,7 @@ function ProgramEditor({ type, item, data, onSave }) {
   return <ActionForm label={item ? "Save changes" : `Create ${schemas[type].singular}`} onSubmit={save}>
     <Field label={isCategory ? "Category name" : "Title"} full><input name="name" required minLength={2} maxLength={80} defaultValue={item?.name || item?.title} /></Field>
     {!isCategory && <Field label="Description" full><textarea name="description" rows="2" maxLength={1000} defaultValue={item?.description} /></Field>}
-    {isCategory ? <Field label="Points per kg" hint={recyclable ? "Applies when waste is recorded at collection." : "Non-recyclable categories earn 0 points."}>
+    {isCategory ? <Field label="Points per kg" hint={recyclable ? "New requests keep this rate for the selected category." : "Non-recyclable categories earn 0 points."}>
       <input name="points" type="number" min="0" max="100000" step="1" required disabled={!recyclable}
         value={recyclable ? pointsPerKg : 0} onChange={(event) => setPointsPerKg(event.target.value)} />
     </Field> : <Field label={isCampaign ? "Bonus points" : "Points required"}>
