@@ -86,8 +86,10 @@ function PickupCard({ pickup, data, mutate }) {
       {isCollector && pickup.status === "collected" && <button type="button" className="button small primary" disabled={busy} onClick={() => submit("complete")}>Complete pickup</button>}
       {canChange && (role !== "collector" || isCollector) && <button type="button" className="button small" onClick={() => { setExpanded(true); setEditor("reschedule"); }}>Reschedule</button>}
       {canCancel && (role !== "collector" || isCollector) && <button type="button" className="button small danger" onClick={() => { setExpanded(true); setEditor("cancel"); }}>Cancel pickup</button>}
-      {role === "customer" && pickup.status === "completed" && !reviewed.includes(pickup._id) &&
-        <button type="button" className="button small" onClick={() => { setExpanded(true); setEditor("review"); }}>Review collector</button>}
+      {role === "customer" && pickup.status === "completed" && pickup.collectorId &&
+        (reviewed.includes(pickup._id)
+          ? <span className="muted">Review submitted</span>
+          : <button type="button" className="button small" onClick={() => { setExpanded(true); setEditor("review"); }}>Review collector</button>)}
     </div>
     {expanded && <div className="stack">
       {editor && <div className="card-subsection">

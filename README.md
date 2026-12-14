@@ -42,6 +42,8 @@ Approved collectors can open **Driving route** from an accepted pickup, includin
 
 Pickup slots are 30 minutes in `APP_TIME_ZONE` (default `Asia/Dhaka`). Admins assign an approved collector with matching availability. Declining or rescheduling returns the pickup to Pending for reassignment.
 
+Customers can filter **Pickups** by **Completed**, then choose **Review collector** to submit one rating and short comment per pickup. **Collectors** shows service information, the average and count across all reviews, and the ten most recent comments. Collectors can see their own feedback in **Profile**. Signed-in customers submit through `POST /api/reviews`, and both views read feedback through `GET /api/dashboard`.
+
 Admins manage categories in **Waste categories**. The existing dashboard lists every category for admins and only active categories for customers. Admins create categories with `POST /api/categories` and edit them with `PATCH /api/categories/:id`. The edit endpoint also accepts `{ "active": false }` or `{ "active": true }` to change visibility alone. Category names are unique regardless of case, and points per kilogram must be a whole number from 0 to 100,000.
 
 Deactivating a category hides it from new pickup requests. The collector can still record it on existing pickups. New requests save the recyclable flag and rate for the selected category. Additional materials and older requests without a saved rule use the rule in place when the collector records the actual weight. Non-recyclable materials earn zero base points, and campaign bonuses require eligible recyclable waste. Completion uses the recorded calculation. Older recorded collections and completed awards keep their existing values and campaign eligibility rules.
