@@ -23,7 +23,7 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("depart") }),
   z.object({ action: z.literal("collect"), quantities: z.array(z.object({
     categoryId: id, quantity,
-  })).min(1).max(30), notes }),
+  })).min(1).max(30), notes: notes.default("") }),
   z.object({ action: z.literal("complete") }),
   z.object({ action: z.literal("cancel") }),
 ]);
@@ -35,10 +35,10 @@ const visibleTo = (user) => {
   if (user.role === "admin") return {};
   return user.role === "customer" ? { customerId: user._id } : { collectorId: user._id };
 };
-const contacts = { customerEmail: 0, collectorEmail: 0 };
+const privatePickupFields = { customerEmail: 0, collectorEmail: 0, categoryRewardRule: 0 };
 
 export function listPickups(db, user) {
-  return db.collection("pickups").find(visibleTo(user), { projection: contacts })
+  return db.collection("pickups").find(visibleTo(user), { projection: privatePickupFields })
     .sort({ scheduledAt: 1 }).toArray();
 }
 
@@ -46,6 +46,11 @@ export async function getPickup(db, user, pickupId, session) {
   const pickup = await db.collection("pickups").findOne({ _id: pickupId, ...visibleTo(user) }, { session });
   requireCondition(pickup, 404, "Pickup not found.");
   return pickup;
+}
+
+function rewardRule(category) {
+  const recyclable = category.recyclable === true;
+  return { recyclable, pointsPerKg: recyclable ? (category.pointsPerKg ?? 0) : 0 };
 }
 
 export async function createPickup({ client, db }, user, { image, ...data }) {
@@ -61,6 +66,7 @@ export async function createPickup({ client, db }, user, { image, ...data }) {
     }, { session }).toArray();
     const pickup = {
       _id, ...data, categoryName: category.name, createdAt: now,
+      categoryRewardRule: rewardRule(category),
       customerId: user._id, customerName: user.name, customerEmail: user.email,
       collectorId: null, collectorName: null, collectorEmail: null,
       hasImage: Boolean(file), status: "pending", reserved: false,
@@ -102,7 +108,7 @@ function pointsForWeight(quantity, pointsPerKg) {
   return Number(units * BigInt(pointsPerKg) / (10n ** BigInt(scale)));
 }
 
-async function collectionDetails(db, session, quantities, notes) {
+async function collectionDetails(db, session, pickup, quantities, notes) {
   const categoryIds = quantities.map(({ categoryId }) => categoryId);
   requireCondition(new Set(categoryIds).size === categoryIds.length, 400, "Enter each waste category once.");
   const categories = await db.collection("categories").find({ _id: { $in: categoryIds } }, { session }).toArray();
@@ -110,20 +116,22 @@ async function collectionDetails(db, session, quantities, notes) {
   const categoriesById = new Map(categories.map((category) => [category._id, category]));
   const entries = quantities.map(({ categoryId, quantity }) => {
     const category = categoriesById.get(categoryId);
-    const recyclable = category.recyclable === true;
-    const pointsPerKg = recyclable ? category.pointsPerKg : 0;
+    const savedRule = categoryId === pickup.categoryId && pickup.categoryRewardRule;
+    const { recyclable, pointsPerKg } = savedRule || rewardRule(category);
+    const rewardEligible = recyclable && Boolean(savedRule || category.active);
     return {
-      categoryId, name: category.name, quantity, recyclable, pointsPerKg,
-      points: pointsForWeight(quantity, pointsPerKg),
+      categoryId, name: savedRule ? pickup.categoryName : category.name, quantity,
+      recyclable, pointsPerKg, rewardEligible,
+      points: rewardEligible ? pointsForWeight(quantity, pointsPerKg) : 0,
     };
   });
-  return { entries, notes };
+  return { entries, notes, recordedAt: new Date() };
 }
 
 async function awardPoints(db, session, pickup) {
-  // Entries recorded before recyclable was captured retain their original campaign eligibility.
-  const eligible = pickup.collection.entries.some(({ categoryId, recyclable }) =>
-    categoryId === pickup.categoryId && recyclable !== false
+  // Older entries use the eligibility information available when they were recorded.
+  const eligible = pickup.collection.entries.some(({ categoryId, recyclable, rewardEligible }) =>
+    categoryId === pickup.categoryId && (rewardEligible ?? (recyclable !== false))
   );
   const campaignPoints = eligible ? pickup.campaigns.reduce((sum, { bonus }) => sum + bonus, 0) : 0;
   const total = pickup.collection.entries.reduce((sum, { points }) => sum + points, campaignPoints);
@@ -181,7 +189,7 @@ async function planChange(db, session, user, pickup, input) {
   requireRole(user, "collector");
   requireCondition(pickup.status === from, 409, "This pickup has already moved to a different stage.");
   const fields = {};
-  if (action === "collect") fields.collection = await collectionDetails(db, session, input.quantities, input.notes);
+  if (action === "collect") fields.collection = await collectionDetails(db, session, pickup, input.quantities, input.notes);
   if (action === "complete") {
     fields.completedAt = new Date();
     fields.earnedPoints = await awardPoints(db, session, pickup);

@@ -19,13 +19,15 @@ function CollectionForm({ pickup, categories, submit }) {
   function addCategory() {
     setRows([...rows, { key: nextKey.current++, categoryId: "", quantity: "" }]);
   }
+  const selectedCategories = new Set(rows.map(({ categoryId }) => categoryId));
   return <ActionForm label="Save collected waste" onSubmit={(form) => submit("collect", {
     quantities: rows.map(({ categoryId, quantity }) => ({ categoryId, quantity: Number(quantity) })), notes: form.get("notes"),
   })}>
     {rows.map(({ key, categoryId, quantity }) => <div className="row full repeat-row" key={key}>
       <Field label="Collected category"><Select value={categoryId} onChange={(event) => update(key, "categoryId", event.target.value)} required>
         <option value="" disabled>Select a category</option>
-        {categories.map(({ _id, name }) => <option key={_id} value={_id}>{name}</option>)}
+        {categories.map(({ _id, name, active }) => <option key={_id} value={_id}
+          disabled={_id !== categoryId && selectedCategories.has(_id)}>{name}{active === false ? " (inactive)" : ""}</option>)}
       </Select></Field>
       <Field label="Actual kg"><input value={quantity} onChange={(event) => update(key, "quantity", event.target.value)} type="number" min=".01" max="100000" step=".01" required /></Field>
       {rows.length > 1 && <button type="button" className="button small icon" aria-label="Remove quantity" onClick={() => setRows(rows.filter((row) => row.key !== key))}><Trash2 size={17} /></button>}
@@ -48,7 +50,7 @@ function PickupCard({ pickup, data, mutate }) {
   async function submit(action, values = {}) {
     setBusy(true);
     try {
-      const message = { accept: "Pickup accepted.", reject: "Pickup declined." }[action] || "Pickup updated.";
+      const message = { accept: "Pickup accepted.", reject: "Pickup declined.", collect: "Collection recorded." }[action] || "Pickup updated.";
       const result = await mutate(pickupPath, "PATCH", { action, ...values }, message);
       if (result) setEditor("");
       return result;
@@ -122,6 +124,7 @@ function PickupCard({ pickup, data, mutate }) {
       {pickup.hasImage && <a href={`/api/${pickupPath}/image`} target="_blank" rel="noreferrer">View waste photo</a>}
       {pickup.collection && <div className="card-subsection">
         <h4>Collected waste</h4>
+        {pickup.collection.recordedAt && <p className="muted">Recorded {displayDate(pickup.collection.recordedAt, timeZone)}</p>}
         <ul className="plain-list">{pickup.collection.entries.map(({ categoryId, name, quantity }) =>
           <li key={categoryId}>{name} · {quantity} kg</li>)}</ul>
         {pickup.collection.notes && <p>{pickup.collection.notes}</p>}
@@ -153,11 +156,14 @@ export function UpcomingJobs({ data, mutate }) {
 
 export function PickupList({ data, mutate, onlyRecent = false, onNew }) {
   const [filter, setFilter] = useState("");
-  const pickups = filter ? data.pickups.filter(({ status }) => status === filter) : data.pickups;
+  const pickups = data.pickups.filter(({ status, collection }) =>
+    !filter || (filter === "recorded" ? Boolean(collection) : status === filter)
+  );
   const items = onlyRecent ? [...pickups].sort((left, right) => new Date(right.createdAt) - new Date(left.createdAt)).slice(0, 3) : pickups;
   return <Panel title={onlyRecent ? "Recent pickups" : "Pickup requests"}
     aside={onlyRecent ? null : <Select aria-label="Filter by status" value={filter} onChange={(event) => setFilter(event.target.value)}>
       <option value="">All statuses</option>
+      <option value="recorded">With collected waste records</option>
       {["pending", "assigned", "accepted", "on the way", "collected", "completed", "cancelled"].map((status) => <option key={status} value={status}>{status}</option>)}
     </Select>}>
     {items.length ? <div className="stack">{items.map((pickup) => <PickupCard key={pickup._id} pickup={pickup} data={data} mutate={mutate} />)}</div>
