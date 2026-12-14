@@ -48,6 +48,11 @@ export async function getPickup(db, user, pickupId, session) {
   return pickup;
 }
 
+function rewardRule(category) {
+  const recyclable = category.recyclable === true;
+  return { recyclable, pointsPerKg: recyclable ? (category.pointsPerKg ?? 0) : 0 };
+}
+
 export async function createPickup({ client, db }, user, { image, ...data }) {
   requireRole(user, "customer");
   const file = await validateImage(image);
@@ -61,6 +66,7 @@ export async function createPickup({ client, db }, user, { image, ...data }) {
     }, { session }).toArray();
     const pickup = {
       _id, ...data, categoryName: category.name, createdAt: now,
+      categoryRewardRule: rewardRule(category),
       customerId: user._id, customerName: user.name, customerEmail: user.email,
       collectorId: null, collectorName: null, collectorEmail: null,
       hasImage: Boolean(file), status: "pending", reserved: false,
@@ -102,7 +108,7 @@ function pointsForWeight(quantity, pointsPerKg) {
   return Number(units * BigInt(pointsPerKg) / (10n ** BigInt(scale)));
 }
 
-async function collectionDetails(db, session, quantities, notes) {
+async function collectionDetails(db, session, pickup, quantities, notes) {
   const categoryIds = quantities.map(({ categoryId }) => categoryId);
   requireCondition(new Set(categoryIds).size === categoryIds.length, 400, "Enter each waste category once.");
   const categories = await db.collection("categories").find({ _id: { $in: categoryIds } }, { session }).toArray();
@@ -110,11 +116,11 @@ async function collectionDetails(db, session, quantities, notes) {
   const categoriesById = new Map(categories.map((category) => [category._id, category]));
   const entries = quantities.map(({ categoryId, quantity }) => {
     const category = categoriesById.get(categoryId);
-    const recyclable = category.recyclable === true;
-    const pointsPerKg = recyclable ? category.pointsPerKg : 0;
+    const savedRule = categoryId === pickup.categoryId && pickup.categoryRewardRule;
+    const rule = savedRule || rewardRule(category);
     return {
-      categoryId, name: category.name, quantity, recyclable, pointsPerKg,
-      points: pointsForWeight(quantity, pointsPerKg),
+      categoryId, name: savedRule ? pickup.categoryName : category.name, quantity, ...rule,
+      points: pointsForWeight(quantity, rule.pointsPerKg),
     };
   });
   return { entries, notes };
@@ -181,7 +187,7 @@ async function planChange(db, session, user, pickup, input) {
   requireRole(user, "collector");
   requireCondition(pickup.status === from, 409, "This pickup has already moved to a different stage.");
   const fields = {};
-  if (action === "collect") fields.collection = await collectionDetails(db, session, input.quantities, input.notes);
+  if (action === "collect") fields.collection = await collectionDetails(db, session, pickup, input.quantities, input.notes);
   if (action === "complete") {
     fields.completedAt = new Date();
     fields.earnedPoints = await awardPoints(db, session, pickup);
