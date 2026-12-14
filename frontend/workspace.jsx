@@ -34,6 +34,7 @@ const menus = {
   admin: ["home", "pickups", "accounts", "categories", "campaigns", "rewards", "complaints", "reports"],
 };
 const roles = { customer: "Customer", collector: "Waste collector", admin: "Administrator" };
+const pickupRefreshInterval = 15000;
 
 export default function Workspace() {
   const [user, setUser] = useState(null);
@@ -46,7 +47,9 @@ export default function Workspace() {
   const [logoutBusy, setLogoutBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const requestVersion = useRef(0);
+  const foregroundRefreshes = useRef(0);
   const userId = user?._id;
+  const trackingPickups = user?.role === "customer" && Boolean(data) && ["home", "pickups"].includes(screen);
 
   useEffect(() => {
     let mounted = true;
@@ -67,6 +70,38 @@ export default function Workspace() {
     return () => { mounted = false; };
   }, [userId]);
 
+  useEffect(() => {
+    if (!trackingPickups || !userId) return;
+    let active = true;
+    let pending = false;
+
+    async function refreshPickups() {
+      if (pending || foregroundRefreshes.current || document.visibilityState !== "visible") return;
+      const version = requestVersion.current;
+      pending = true;
+      try {
+        const { pickups } = await api("dashboard");
+        if (active && version === requestVersion.current) {
+          setData((current) => current?.user?._id === userId
+            ? { ...current, pickups }
+            : current);
+        }
+      } catch {
+        // Keep the last successful tracking view during a background failure.
+      } finally {
+        pending = false;
+      }
+    }
+
+    const timer = window.setInterval(refreshPickups, pickupRefreshInterval);
+    document.addEventListener("visibilitychange", refreshPickups);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshPickups);
+    };
+  }, [trackingPickups, userId]);
+
   function go(next) {
     setScreen(next);
     setSidebar(false);
@@ -80,8 +115,13 @@ export default function Workspace() {
 
   async function refresh() {
     const version = ++requestVersion.current;
-    const result = await api("dashboard");
-    if (version === requestVersion.current) setData(result);
+    foregroundRefreshes.current++;
+    try {
+      const result = await api("dashboard");
+      if (version === requestVersion.current) setData(result);
+    } finally {
+      foregroundRefreshes.current--;
+    }
   }
 
   async function reloadDashboard() {

@@ -71,7 +71,7 @@ export async function createPickup({ client, db }, user, { image, ...data }) {
       collectorId: null, collectorName: null, collectorEmail: null,
       hasImage: Boolean(file), status: "pending", reserved: false,
       campaigns: campaigns.map(({ _id, title, bonus }) => ({ _id, title, bonus })),
-      history: [{ status: "pending", event: "requested", actor: user.name, at: now }],
+      history: [{ status: "pending", event: "requested", actor: user.name, actorId: user._id, at: now }],
     };
     await db.collection("pickups").insertOne(pickup, { session });
     if (file) await db.collection("pickupImages").insertOne({ _id, ...file }, { session });
@@ -203,7 +203,10 @@ export async function updatePickup({ client, db }, user, pickupId, input) {
     const pickup = await getPickup(db, user, pickupId, session);
     const historyIndex = pickup.history.length;
     const { status, event, fields } = await planChange(db, session, user, pickup, input);
-    const entry = { status, event, actor: user.name, at: new Date(), scheduledAt: fields.scheduledAt || pickup.scheduledAt };
+    const entry = {
+      status, event, actor: user.name, actorId: user._id, at: new Date(),
+      scheduledAt: fields.scheduledAt || pickup.scheduledAt,
+    };
     await db.collection("pickups").updateOne({ _id: pickupId }, {
       $set: { ...fields, status, updatedAt: entry.at }, $push: { history: entry },
     }, { session });
