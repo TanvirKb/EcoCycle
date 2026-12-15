@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
+import { CollectorFeedback } from "./programs.jsx";
 import { ActionForm, Badge, Empty, Field, Panel, pickupSlots, Select } from "./ui.jsx";
 
 const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -78,6 +79,9 @@ export default function Profile({ data, mutate }) {
         </>}
       </ActionForm>
     </Panel>
+    {collector && data.collectorProfile && <Panel title="Customer reviews">
+      <div className="stack"><CollectorFeedback collector={data.collectorProfile} timeZone={timeZone} /></div>
+    </Panel>}
     {collector && <Availability user={user} timeZone={timeZone} mutate={mutate} />}
   </div>;
 }

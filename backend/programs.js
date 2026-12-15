@@ -102,6 +102,7 @@ export async function createReview(db, user, { pickupId, rating, comment }) {
   requireRole(user, "customer");
   const pickup = await getPickup(db, user, pickupId);
   requireCondition(pickup.status === "completed", 409, "Review a pickup after it is completed.");
+  requireCondition(pickup.collectorId, 409, "This pickup has no assigned collector to review.");
   try {
     await db.collection("reviews").insertOne({
       _id: pickupId, customerId: user._id, collectorId: pickup.collectorId, name: user.name, rating, comment, createdAt: new Date(),
@@ -113,9 +114,9 @@ export async function createReview(db, user, { pickupId, rating, comment }) {
   return { _id: pickupId };
 }
 
-export async function collectorDirectory(db) {
+export async function collectorDirectory(db, collectorId) {
   return db.collection("users").aggregate([
-    { $match: { role: "collector", status: "active" } },
+    { $match: { role: "collector", ...(collectorId ? { _id: collectorId } : { status: "active" }) } },
     { $sort: { name: 1 } },
     { $project: { name: 1, serviceArea: 1, vehicle: 1 } },
     { $lookup: {
@@ -124,7 +125,7 @@ export async function collectorDirectory(db) {
     } },
     { $lookup: {
       from: "reviews", localField: "_id", foreignField: "collectorId", as: "reviews",
-      pipeline: [{ $sort: { createdAt: -1 } }, { $limit: 10 }, { $project: { name: 1, rating: 1, comment: 1 } }],
+      pipeline: [{ $sort: { createdAt: -1 } }, { $limit: 10 }, { $project: { name: 1, rating: 1, comment: 1, createdAt: 1 } }],
     } },
     { $set: { rating: { $first: "$rating" } } },
   ]).toArray();

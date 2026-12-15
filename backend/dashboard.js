@@ -9,6 +9,7 @@ const userProjection = { passwordHash: 0 };
 export async function dashboard(db, user) {
   const admin = user.role === "admin";
   const customer = user.role === "customer";
+  const collector = user.role === "collector";
   const now = new Date();
   const categoryFilter = customer ? { active: true } : {};
   const campaignFilter = admin ? {} : { startsAt: { $lte: now }, endsAt: { $gt: now } };
@@ -22,7 +23,7 @@ export async function dashboard(db, user) {
     admin || customer ? db.collection("complaints").find(complaintsFilter).sort({ createdAt: -1 }).toArray() : [],
     admin ? db.collection("users").find({ role: { $ne: "admin" } }, { projection: userProjection }).sort({ createdAt: -1 }).toArray() : [],
     customer ? db.collection("ledger").find(customerFilter).sort({ createdAt: -1 }).toArray() : [],
-    customer ? collectorDirectory(db) : [],
+    customer ? collectorDirectory(db) : collector ? collectorDirectory(db, user._id) : [],
     customer ? null : report(db, user, new URLSearchParams()),
     customer ? db.collection("reviews").find(customerFilter, { projection: { _id: 1 } }).toArray() : [],
   ]);
@@ -30,6 +31,7 @@ export async function dashboard(db, user) {
     user: publicUser(user), timeZone, pickups, categories,
     campaigns: customer ? campaigns.filter((campaign) => categories.some(({ _id }) => _id === campaign.categoryId)) : campaigns,
     rewards, complaints, users, ledger,
-    collectors, summary, reviewed: reviewed.map(({ _id }) => _id),
+    collectors: customer ? collectors : [], summary, reviewed: reviewed.map(({ _id }) => _id),
+    ...(collector && { collectorProfile: collectors[0] ?? null }),
   };
 }
