@@ -42,7 +42,7 @@ Approved collectors can open **Driving route** from an accepted pickup, includin
 
 Pickup slots are 30 minutes in `APP_TIME_ZONE` (default `Asia/Dhaka`). Admins assign an approved collector with matching availability. Declining or rescheduling returns the pickup to Pending for reassignment.
 
-In **Complaints**, customers can select one of their pickups and report an issue. Admins can update a complaint to Pending, Under Review, or Resolved and optionally leave a response. Both views show the timestamped history and refresh while open. The complaint API uses `POST /api/complaints` to submit, `GET /api/complaints` to list complaints permitted for the signed-in user, and `PATCH /api/complaints/:id` for admin updates.
+Collectors can open **Reports** to see their completed and cancelled jobs, actual collected weight, average customer rating, and pickup records. The From and Through dates include the selected calendar days in the app time zone and filter by scheduled pickup date. The existing `GET /api/report` endpoint accepts optional `from` (inclusive) and `to` (exclusive) ISO dates or timestamps. Collector reports are scoped to the signed-in collector.
 
 Customers can filter **Pickups** by **Completed**, then choose **Review collector** to submit one rating and short comment per pickup. **Collectors** shows service information, the average and count across all reviews, and the ten most recent comments. Collectors can see their own feedback in **Profile**. Signed-in customers submit through `POST /api/reviews`, and both views read feedback through `GET /api/dashboard`.
 
