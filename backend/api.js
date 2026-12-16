@@ -15,7 +15,7 @@ import {
 } from "./pickups.js";
 import {
   campaignSchema, categorySchema, categoryUpdateSchema, complaintResponseSchema, complaintSchema, createComplaint, createReview,
-  redeemReward, respondToComplaint, reviewSchema, rewardSchema, saveProgram, verifyCollector, verifySchema,
+  redeemReward, redemptionSchema, respondToComplaint, reviewSchema, rewardSchema, saveProgram, verifyCollector, verifySchema,
 } from "./programs.js";
 import { report } from "./reports.js";
 import { availabilitySchema, coordinates, id } from "./scheduling.js";
@@ -105,6 +105,7 @@ async function handleTopLevelRequest(request, connection, user, section) {
   const { db } = connection;
   const { method } = request;
   if (section === "dashboard" && method === "GET") return json(await dashboard(db, user));
+  if (section === "complaints" && method === "GET") return json({ complaints: await listComplaints(db, user) });
   if (section === "report" && method === "GET") return json(await report(db, user, request.nextUrl.searchParams));
   if (section === "profile" && method === "PATCH") {
     requireRole(user, "customer", "collector");
@@ -174,7 +175,7 @@ async function handleResourceAction(request, connection, user, section, item, su
     }
   }
   if (section === "rewards" && subroute === "redeem" && method === "POST") {
-    return json(await redeemReward(connection, user, checkedId(item)));
+    return json(await redeemReward(connection, user, checkedId(item), await readBody(request, redemptionSchema)));
   }
 }
 

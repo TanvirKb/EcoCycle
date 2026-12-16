@@ -65,6 +65,26 @@ export function Overview({ data, mutate, go, onNew }) {
   </div>;
 }
 
+function PerformanceRecords({ records, timeZone }) {
+  return <Panel title="Performance records">
+    {records.length ? <div className="report-table-scroll" role="region" aria-label="Performance records table" tabIndex={0}>
+      <table className="report-table">
+        <thead><tr>{["Pickup date", "Request ID", "Customer", "Category", "Quantity", "Status", "Rating"].map((label) =>
+          <th key={label} scope="col">{label}</th>)}</tr></thead>
+        <tbody>{records.map((record) => <tr key={record._id}>
+          <td>{displayDate(record.scheduledAt, timeZone)}</td>
+          <th scope="row">{record._id}</th>
+          <td>{record.customerName}</td>
+          <td>{record.categories.join(", ")}</td>
+          <td>{record.kilograms === null ? "—" : `${number.format(record.kilograms)} kg`}</td>
+          <td><Badge value={record.status} /></td>
+          <td>{record.rating === null ? "—" : `${record.rating}/5`}</td>
+        </tr>)}</tbody>
+      </table>
+    </div> : <Empty>No pickup records for this period.</Empty>}
+  </Panel>;
+}
+
 export function Reports({ data }) {
   const [filteredReport, setFilteredReport] = useState(null);
   const [error, setError] = useState("");
@@ -122,6 +142,7 @@ export function Reports({ data }) {
       {admin ? <Metric label="Customers with requests" value={customers} icon={UsersRound} />
         : <Metric label="Average customer rating" value={rating ? `${rating.average.toFixed(1)}/5` : "—"} icon={Star} />}
     </div>
+    {!admin && <PerformanceRecords records={records} timeZone={data.timeZone} />}
     <Panel title="Collected waste by category">
       {waste.length ? <ul className="chart-list">{waste.map(({ _id, name, kilograms }) => <li key={_id}>
         <div className="row between"><strong>{name}</strong><span>{number.format(kilograms)} kg</span></div>

@@ -32,7 +32,7 @@ function fixture() {
     },
     aggregate: (pipeline) => {
       if (name !== "users") {
-        return { next: async () => ({ counts: [], waste: [], customers: [], collectors: [], ratings: [] }) };
+        return { toArray: async () => [] };
       }
       const [filter, , fields, stats, recent] = pipeline;
       assert.deepEqual(stats.$lookup.pipeline, [{ $group: { _id: null, average: { $avg: "$rating" }, count: { $sum: 1 } } }]);
