@@ -15,7 +15,7 @@ import {
 } from "./pickups.js";
 import {
   campaignSchema, categorySchema, categoryUpdateSchema, complaintResponseSchema, complaintSchema, createComplaint, createReview,
-  redeemReward, respondToComplaint, reviewSchema, rewardSchema, saveProgram, verifyCollector, verifySchema,
+  redeemReward, redemptionSchema, respondToComplaint, reviewSchema, rewardSchema, saveProgram, verifyCollector, verifySchema,
 } from "./programs.js";
 import { report } from "./reports.js";
 import { availabilitySchema, coordinates, id } from "./scheduling.js";
@@ -174,7 +174,7 @@ async function handleResourceAction(request, connection, user, section, item, su
     }
   }
   if (section === "rewards" && subroute === "redeem" && method === "POST") {
-    return json(await redeemReward(connection, user, checkedId(item)));
+    return json(await redeemReward(connection, user, checkedId(item), await readBody(request, redemptionSchema)));
   }
 }
 
