@@ -34,7 +34,7 @@ const menus = {
   admin: ["home", "pickups", "accounts", "categories", "campaigns", "rewards", "complaints", "reports"],
 };
 const roles = { customer: "Customer", collector: "Waste collector", admin: "Administrator" };
-const pickupRefreshInterval = 15000;
+const trackingRefreshInterval = 15000;
 
 export default function Workspace() {
   const [user, setUser] = useState(null);
@@ -49,7 +49,10 @@ export default function Workspace() {
   const requestVersion = useRef(0);
   const foregroundRefreshes = useRef(0);
   const userId = user?._id;
-  const trackingPickups = user?.role === "customer" && Boolean(data) && ["home", "pickups"].includes(screen);
+  const role = user?.role;
+  const trackingComplaints = screen === "complaints" && (role === "customer" || role === "admin");
+  const trackingPickups = role === "customer" && ["home", "pickups"].includes(screen);
+  const trackedField = data && (trackingComplaints ? "complaints" : trackingPickups ? "pickups" : null);
 
   useEffect(() => {
     let mounted = true;
@@ -71,19 +74,19 @@ export default function Workspace() {
   }, [userId]);
 
   useEffect(() => {
-    if (!trackingPickups || !userId) return;
+    if (!trackedField || !userId) return;
     let active = true;
     let pending = false;
 
-    async function refreshPickups() {
+    async function refreshTrackedRecords() {
       if (pending || foregroundRefreshes.current || document.visibilityState !== "visible") return;
       const version = requestVersion.current;
       pending = true;
       try {
-        const { pickups } = await api("dashboard");
+        const result = await api(trackedField === "complaints" ? "complaints" : "dashboard");
         if (active && version === requestVersion.current) {
           setData((current) => current?.user?._id === userId
-            ? { ...current, pickups }
+            ? { ...current, [trackedField]: result[trackedField] }
             : current);
         }
       } catch {
@@ -93,14 +96,15 @@ export default function Workspace() {
       }
     }
 
-    const timer = window.setInterval(refreshPickups, pickupRefreshInterval);
-    document.addEventListener("visibilitychange", refreshPickups);
+    if (trackedField === "complaints") refreshTrackedRecords();
+    const timer = window.setInterval(refreshTrackedRecords, trackingRefreshInterval);
+    document.addEventListener("visibilitychange", refreshTrackedRecords);
     return () => {
       active = false;
       window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", refreshPickups);
+      document.removeEventListener("visibilitychange", refreshTrackedRecords);
     };
-  }, [trackingPickups, userId]);
+  }, [trackedField, userId]);
 
   function go(next) {
     setScreen(next);
