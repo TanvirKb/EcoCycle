@@ -146,11 +146,10 @@ svg { flex-shrink: 0; }
 .panel { background: white; border: 1px solid var(--line); border-radius: 1rem; padding: clamp(1rem, 2.6vw, 1.55rem); overflow-wrap: anywhere; }
 .panel-heading { display: flex; gap: .75rem; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 1rem; }
 .panel-heading p { margin-top: .3rem; color: var(--muted); }
-.report-table-scroll { overflow-x: auto; }
-.report-table { width: 100%; border-collapse: collapse; min-width: 46rem; text-align: left; }
-.report-table th, .report-table td { border-bottom: 1px solid var(--line); padding: .65rem .75rem; vertical-align: top; }
-.report-table tbody th { font-weight: 500; }
-.report-table thead { background: var(--canvas); }
+.analytics-table-scroll { overflow-x: auto; }
+.analytics-table { width: 100%; min-width: 35rem; border-collapse: collapse; text-align: left; }
+.analytics-table th, .analytics-table td { border-bottom: 1px solid var(--line); padding: .65rem .75rem; }
+.analytics-table thead { background: var(--canvas); }
 .empty { display: grid; justify-items: center; padding: 1.55rem .5rem; gap: .5rem; text-align: center; color: var(--muted); }
 .empty svg { color: #628270; }
 .badge { display: inline-flex; align-items: center; padding: .15rem .54rem; border-radius: 999px; background: #eff2f0; color: #394c43; font-size: .875rem; font-weight: 620; text-transform: capitalize; }
