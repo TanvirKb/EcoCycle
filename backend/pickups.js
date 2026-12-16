@@ -35,7 +35,7 @@ const visibleTo = (user) => {
   if (user.role === "admin") return {};
   return user.role === "customer" ? { customerId: user._id } : { collectorId: user._id };
 };
-const privatePickupFields = { customerEmail: 0, collectorEmail: 0, categoryRewardRule: 0 };
+const privatePickupFields = { customerEmail: 0, collectorEmail: 0, categoryRewardRule: 0, "history.actorId": 0 };
 
 export function listPickups(db, user) {
   return db.collection("pickups").find(visibleTo(user), { projection: privatePickupFields })

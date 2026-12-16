@@ -23,7 +23,8 @@ export const complaintSchema = z.object({
   description: notes.min(5),
 });
 export const complaintResponseSchema = z.object({
-  status: z.enum(["pending", "under review", "resolved"]), response: notes.min(2),
+  status: z.enum(["pending", "under review", "resolved"]),
+  response: notes.refine((value) => value.length !== 1, "Enter at least two characters or leave the response blank.").default(""),
 });
 export const reviewSchema = z.object({
   pickupId: id, rating: z.number().int().min(1).max(5), comment: notes.min(2).max(500),
@@ -77,6 +78,12 @@ export async function redeemReward({ client, db }, user, rewardId) {
   }));
 }
 
+export function listComplaints(db, user) {
+  requireRole(user, "customer", "admin");
+  const filter = user.role === "customer" ? { customerId: user._id } : {};
+  return db.collection("complaints").find(filter).sort({ createdAt: -1 }).toArray();
+}
+
 export async function createComplaint(db, user, { pickupId, issue, description }) {
   requireRole(user, "customer");
   await getPickup(db, user, pickupId);
@@ -91,10 +98,15 @@ export async function createComplaint(db, user, { pickupId, issue, description }
 export async function respondToComplaint(db, user, complaintId, { status, response }) {
   requireRole(user, "admin");
   const at = new Date();
-  const { matchedCount } = await db.collection("complaints").updateOne({ _id: complaintId }, {
+  const complaints = db.collection("complaints");
+  const filter = { _id: complaintId, ...(!response && { status: { $ne: status } }) };
+  const { matchedCount } = await complaints.updateOne(filter, {
     $set: { status, updatedAt: at }, $push: { responses: { text: response, status, at, author: user.name } },
   });
-  requireCondition(matchedCount, 404, "Complaint not found.");
+  if (!matchedCount) {
+    requireCondition(!response && await complaints.findOne({ _id: complaintId }, { projection: { _id: 1 } }), 404, "Complaint not found.");
+    throw new HttpError(409, "Choose a different status or enter a response.");
+  }
   return { status };
 }
 

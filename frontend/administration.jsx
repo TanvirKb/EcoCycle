@@ -3,6 +3,18 @@
 import { useState } from "react";
 import { ActionForm, Badge, displayDate, Empty, Field, Panel, Select } from "./ui.jsx";
 
+const complaintTypes = {
+  "Missed collection": "Missed Collection",
+  "Incorrect record": "Incorrect Records",
+  "Service issue": "Service Issues",
+  Other: "Other",
+};
+const complaintStatuses = {
+  pending: "Pending",
+  "under review": "Under Review",
+  resolved: "Resolved",
+};
+
 export function Accounts({ data, mutate }) {
   const [busy, setBusy] = useState("");
   async function verify(id, status) {
@@ -35,6 +47,7 @@ export function Complaints({ data, mutate }) {
   const { user, timeZone, complaints, pickups } = data;
   const [reply, setReply] = useState(null);
   const isAdmin = user.role === "admin";
+  const pickupById = new Map(pickups.map((pickup) => [pickup._id, pickup]));
 
   async function submitComplaint(form, element) {
     const result = await mutate("complaints", "POST", Object.fromEntries(form), "Complaint submitted.");
@@ -42,7 +55,7 @@ export function Complaints({ data, mutate }) {
   }
 
   async function saveResponse(complaintId, form) {
-    const result = await mutate(`complaints/${complaintId}`, "PATCH", Object.fromEntries(form), "Response saved.");
+    const result = await mutate(`complaints/${complaintId}`, "PATCH", Object.fromEntries(form), "Complaint updated.");
     if (result) setReply(null);
   }
 
@@ -53,26 +66,43 @@ export function Complaints({ data, mutate }) {
           <option value="" disabled>Select a pickup</option>
           {pickups.map((pickup) => <option key={pickup._id} value={pickup._id}>{pickup.categoryName} · {displayDate(pickup.scheduledAt, timeZone)}</option>)}
         </Select></Field>
-        <Field label="Issue"><Select name="issue">{["Missed collection", "Incorrect record", "Service issue", "Other"].map((issue) => <option key={issue}>{issue}</option>)}</Select></Field>
+        <Field label="Issue"><Select name="issue">{Object.entries(complaintTypes).map(([value, label]) =>
+          <option key={value} value={value}>{label}</option>)}</Select></Field>
         <Field label="Description" full><textarea name="description" minLength={5} maxLength={1000} rows="3" required /></Field>
       </ActionForm> : <Empty>Create a pickup request before reporting an issue.</Empty>}
     </Panel>}
     <Panel title={isAdmin ? "Submitted complaints" : "My complaints"}>
-      {complaints.length ? <div className="stack">{complaints.map((complaint) => <article key={complaint._id} className="pickup-card stack">
-        <div className="row between"><div><h3>{complaint.issue}</h3>
-          <p className="muted">{isAdmin && `${complaint.customerName} · `}{displayDate(complaint.createdAt, timeZone)}</p></div><Badge value={complaint.status} /></div>
-        <p>{complaint.description}</p>
-        {complaint.responses.length > 0 && <ul className="data-list">{complaint.responses.map((response, index) => <li key={index}>
-          <strong>{response.author}</strong> <span className="muted">· {displayDate(response.at, timeZone)}</span><p>{response.text}</p>
-        </li>)}</ul>}
-        {isAdmin && <div>
-          {reply === complaint._id ? <ActionForm label="Save response" onSubmit={(form) => saveResponse(complaint._id, form)}>
-            <Field label="Status"><Select name="status" defaultValue={complaint.status}>
-              {["pending", "under review", "resolved"].map((status) => <option key={status}>{status}</option>)}</Select></Field>
-            <Field label="Response" full><textarea name="response" rows="2" minLength={2} maxLength={1000} required /></Field>
-          </ActionForm> : <button className="button small" onClick={() => setReply(complaint._id)}>Respond and update status</button>}
-        </div>}
-      </article>)}</div> : <Empty>No complaints to display.</Empty>}
+      {complaints.length ? <div className="stack">{complaints.map((complaint) => {
+        const pickup = pickupById.get(complaint.pickupId);
+        return <article key={complaint._id} className="pickup-card stack">
+          <div className="row between">
+            <div><h3>{complaintTypes[complaint.issue] ?? complaint.issue}</h3>
+              <p className="muted">{pickup ? `${pickup.categoryName} pickup · ${displayDate(pickup.scheduledAt, timeZone)}` : `Pickup reference ${complaint.pickupId}`}</p>
+              {isAdmin && <p className="muted">{complaint.customerName}</p>}
+            </div>
+            <span aria-live="polite"><Badge value={complaint.status} /></span>
+          </div>
+          <p>{complaint.description}</p>
+          <section>
+            <h4>Complaint history</h4>
+            <ol className="timeline">
+              <li><strong>Submitted · Pending</strong><p className="muted">{displayDate(complaint.createdAt, timeZone)}</p></li>
+              {complaint.responses.map(({ status, at, author, text }, index) => <li key={index}>
+                <strong>{complaintStatuses[status]}</strong>
+                <p className="muted">{author} · {displayDate(at, timeZone)}</p>
+                {text && <p>{text}</p>}
+              </li>)}
+            </ol>
+          </section>
+          {isAdmin && <div>
+            {reply === complaint._id ? <ActionForm label="Save update" onSubmit={(form) => saveResponse(complaint._id, form)}>
+              <Field label="Status"><Select name="status" defaultValue={complaint.status}>
+                {Object.entries(complaintStatuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</Select></Field>
+              <Field label="Response (optional)" full><textarea name="response" rows="2" minLength={2} maxLength={1000} /></Field>
+            </ActionForm> : <button className="button small" onClick={() => setReply(complaint._id)}>Update complaint</button>}
+          </div>}
+        </article>;
+      })}</div> : <Empty>No complaints to display.</Empty>}
     </Panel>
   </div>;
 }
