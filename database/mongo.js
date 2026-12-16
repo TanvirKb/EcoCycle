@@ -46,11 +46,13 @@ async function connect() {
       db.collection("sessions").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
       db.collection("categories").createIndex({ nameKey: 1 }, { unique: true }),
       db.collection("pickups").createIndexes([
+        { key: { createdAt: 1 } },
         { key: { customerId: 1, scheduledAt: -1 } },
         { key: { collectorId: 1, scheduledAt: -1 } },
         { key: { collectorId: 1, scheduledAt: 1 }, unique: true, partialFilterExpression: { reserved: true } },
       ]),
       db.collection("ledger").createIndex({ customerId: 1, createdAt: -1 }),
+      db.collection("ledger").createIndex({ createdAt: 1 }),
       db.collection("reviews").createIndexes([
         { key: { collectorId: 1, createdAt: -1 } },
         { key: { customerId: 1 } },
