@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { CalendarDays, CheckCircle2, Coins, PackageCheck, Plus, Recycle, Star, Truck, UsersRound } from "lucide-react";
-import { ActionForm, api, displayDate, Empty, Field, localIso, Panel } from "./ui.jsx";
+import { ActionForm, api, Badge, displayDate, Empty, Field, localIso, Panel } from "./ui.jsx";
 import { PickupList, UpcomingJobs } from "./pickups.jsx";
 
 const number = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 2 });
@@ -65,10 +65,30 @@ export function Overview({ data, mutate, go, onNew }) {
   </div>;
 }
 
+function PerformanceRecords({ records, timeZone }) {
+  return <Panel title="Performance records">
+    {records.length ? <div className="report-table-scroll" role="region" aria-label="Performance records table" tabIndex={0}>
+      <table className="report-table">
+        <thead><tr>{["Pickup date", "Request ID", "Customer", "Category", "Quantity", "Status", "Rating"].map((label) =>
+          <th key={label} scope="col">{label}</th>)}</tr></thead>
+        <tbody>{records.map((record) => <tr key={record._id}>
+          <td>{displayDate(record.scheduledAt, timeZone)}</td>
+          <th scope="row">{record._id}</th>
+          <td>{record.customerName}</td>
+          <td>{record.categories.join(", ")}</td>
+          <td>{record.kilograms === null ? "—" : `${number.format(record.kilograms)} kg`}</td>
+          <td><Badge value={record.status} /></td>
+          <td>{record.rating === null ? "—" : `${record.rating}/5`}</td>
+        </tr>)}</tbody>
+      </table>
+    </div> : <Empty>No pickup records for this period.</Empty>}
+  </Panel>;
+}
+
 export function Reports({ data }) {
   const [filteredReport, setFilteredReport] = useState(null);
   const [error, setError] = useState("");
-  const { counts, waste, customers, collectors, rating, points } = filteredReport ?? data.summary;
+  const { counts, waste, customers, collectors, rating, points, records = [] } = filteredReport ?? data.summary;
   const admin = data.user.role === "admin";
   const maximum = Math.max(...waste.map(({ kilograms }) => kilograms), 1);
   const totalWaste = waste.reduce((sum, item) => sum + item.kilograms, 0);
@@ -85,13 +105,13 @@ export function Reports({ data }) {
         query.set("to", localIso(end.toISOString().slice(0, 10), data.timeZone));
       }
       const result = await api(`report?${query}`);
-      setFilteredReport(from || to ? result : null);
+      setFilteredReport(result);
     } catch (failure) {
       setError(failure.message);
     }
   }
   return <div className="stack">
-    <Panel title="Report period" description={admin ? "Filter by request date. Points use the date of the transaction." : "Filter jobs by scheduled pickup date."}>
+    <Panel title={admin ? "Report period" : "Collector performance"} description={admin ? "Filter by request date. Points use the date of the transaction." : `Filter by scheduled pickup date (${data.timeZone}).`}>
       <ActionForm label="Apply date filter" onSubmit={filter}>
         <Field label="From"><input type="date" name="from" /></Field><Field label="Through"><input type="date" name="to" /></Field>
         {error && <p className="message error full" role="alert">{error}</p>}
@@ -105,6 +125,7 @@ export function Reports({ data }) {
       {admin ? <Metric label="Participating customers" value={customers} icon={UsersRound} />
         : <Metric label="Average customer rating" value={rating ? `${rating.average.toFixed(1)}/5` : "—"} icon={Star} />}
     </div>
+    {!admin && <PerformanceRecords records={records} timeZone={data.timeZone} />}
     <Panel title="Collected waste by category">
       {waste.length ? <ul className="chart-list">{waste.map(({ _id, name, kilograms }) => <li key={_id}>
         <div className="row between"><strong>{name}</strong><span>{number.format(kilograms)} kg</span></div>

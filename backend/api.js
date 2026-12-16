@@ -105,6 +105,7 @@ async function handleTopLevelRequest(request, connection, user, section) {
   const { db } = connection;
   const { method } = request;
   if (section === "dashboard" && method === "GET") return json(await dashboard(db, user));
+  if (section === "complaints" && method === "GET") return json({ complaints: await listComplaints(db, user) });
   if (section === "report" && method === "GET") return json(await report(db, user, request.nextUrl.searchParams));
   if (section === "profile" && method === "PATCH") {
     requireRole(user, "customer", "collector");
