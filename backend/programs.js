@@ -6,13 +6,17 @@ import { id, notes } from "./scheduling.js";
 
 const title = z.string().trim().min(2).max(80);
 const points = z.number().int().min(0).max(100000);
+const rewardCost = points.min(1);
 const date = z.iso.datetime({ offset: true }).transform((value) => new Date(value));
 export const categorySchema = z.object({
   name: title, recyclable: z.boolean(), active: z.boolean(), pointsPerKg: points,
 });
 export const categoryUpdateSchema = z.union([categorySchema, z.strictObject({ active: z.boolean() })]);
 export const rewardSchema = z.object({
-  title, description: notes, points: points.min(1), active: z.boolean(),
+  title, description: notes, points: rewardCost, active: z.boolean(),
+});
+export const redemptionSchema = z.object({
+  requestId: id.transform((value) => value.toLowerCase()), expectedPoints: rewardCost,
 });
 export const campaignSchema = z.object({
   title, description: notes, categoryId: id, startsAt: date, endsAt: date, bonus: points,
@@ -61,18 +65,28 @@ export async function verifyCollector(db, user, collectorId, status) {
   return { status };
 }
 
-export async function redeemReward({ client, db }, user, rewardId) {
+export async function redeemReward({ client, db }, user, rewardId, { requestId, expectedPoints }) {
   requireRole(user, "customer");
+  const ledger = db.collection("ledger");
+  const _id = `redemption:${user._id}:${requestId}`;
   return client.withSession((session) => session.withTransaction(async () => {
+    const previous = await ledger.findOne({ _id, customerId: user._id }, { session });
+    if (previous) {
+      requireCondition(previous.rewardId === rewardId && previous.points === -expectedPoints, 409,
+        "This confirmation was already used for a different redemption.");
+      return { points: previous.balanceAfter };
+    }
     const reward = await db.collection("rewards").findOne({ _id: rewardId, active: true }, { session });
     requireCondition(reward, 404, "This reward is unavailable.");
+    requireCondition(rewardCost.safeParse(reward.points).success && reward.points === expectedPoints, 409,
+      "The reward cost changed. Refresh and confirm the current cost.");
     const result = await db.collection("users").findOneAndUpdate({
-      _id: user._id, points: { $gte: reward.points },
+      _id: user._id, role: "customer", points: { $gte: reward.points },
     }, { $inc: { points: -reward.points } }, { session, returnDocument: "after" });
     requireCondition(result, 409, "You don't have enough points.");
-    await db.collection("ledger").insertOne({
-      _id: randomUUID(), customerId: user._id, rewardId,
-      label: reward.title, type: "redeemed", points: -reward.points, createdAt: new Date(),
+    await ledger.insertOne({
+      _id, customerId: user._id, rewardId, label: reward.title, type: "redeemed",
+      points: -reward.points, balanceAfter: result.points, createdAt: new Date(),
     }, { session });
     return { points: result.points };
   }));

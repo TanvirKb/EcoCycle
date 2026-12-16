@@ -42,7 +42,7 @@ Approved collectors can open **Driving route** from an accepted pickup, includin
 
 Pickup slots are 30 minutes in `APP_TIME_ZONE` (default `Asia/Dhaka`). Admins assign an approved collector with matching availability. Declining or rescheduling returns the pickup to Pending for reassignment.
 
-Collectors can open **Reports** to see their completed and cancelled jobs, actual collected weight, average customer rating, and pickup records. The From and Through dates include the selected calendar days in the app time zone and filter by scheduled pickup date. The existing `GET /api/report` endpoint accepts optional `from` (inclusive) and `to` (exclusive) ISO dates or timestamps. Collector reports are scoped to the signed-in collector.
+In **Rewards**, customers can review the cost and remaining balance before confirming redemption. `POST /api/rewards/:id/redeem` accepts a UUID `requestId` and the integer `expectedPoints` shown at confirmation. Retrying the same request returns its original result. `GET /api/dashboard` includes the customer's points history with the balance after each transaction.
 
 Customers can filter **Pickups** by **Completed**, then choose **Review collector** to submit one rating and short comment per pickup. **Collectors** shows service information, the average and count across all reviews, and the ten most recent comments. Collectors can see their own feedback in **Profile**. Signed-in customers submit through `POST /api/reviews`, and both views read feedback through `GET /api/dashboard`.
 

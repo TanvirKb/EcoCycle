@@ -6,6 +6,15 @@ import { timeZone } from "./scheduling.js";
 
 const userProjection = { passwordHash: 0 };
 
+async function pointHistory(db, filter) {
+  const entries = await db.collection("ledger").find(filter).sort({ createdAt: 1, _id: 1 }).toArray();
+  let balance = 0;
+  return entries.map((entry) => {
+    balance += entry.points;
+    return { ...entry, balanceAfter: entry.balanceAfter ?? balance };
+  }).reverse();
+}
+
 export async function dashboard(db, user) {
   const admin = user.role === "admin";
   const customer = user.role === "customer";
@@ -21,7 +30,7 @@ export async function dashboard(db, user) {
     db.collection("rewards").find(admin ? {} : { active: true }).sort({ points: 1 }).toArray(),
     admin || customer ? listComplaints(db, user) : [],
     admin ? db.collection("users").find({ role: { $ne: "admin" } }, { projection: userProjection }).sort({ createdAt: -1 }).toArray() : [],
-    customer ? db.collection("ledger").find(customerFilter).sort({ createdAt: -1 }).toArray() : [],
+    customer ? pointHistory(db, customerFilter) : [],
     customer ? collectorDirectory(db) : collector ? collectorDirectory(db, user._id) : [],
     customer ? null : report(db, user, new URLSearchParams()),
     customer ? db.collection("reviews").find(customerFilter, { projection: { _id: 1 } }).toArray() : [],
