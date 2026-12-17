@@ -5,15 +5,22 @@ import {
   CalendarDays, ChartNoAxesCombined, ClipboardList, Gift, LayoutDashboard, Leaf, LoaderCircle, LogOut,
   Menu, Plus, RefreshCw, Shapes, ShieldCheck, Truck, UserRound, UsersRound, X,
 } from "lucide-react";
-import AuthScreen from "./auth-screen.jsx";
-import { Accounts, Complaints } from "./administration.jsx";
-import { Overview, Reports } from "./overview.jsx";
-import PickupRequest from "./pickup-request.jsx";
-import { PickupList } from "./pickups.jsx";
-import { Campaigns, Directory, ProgramManager, Rewards } from "./programs.jsx";
-import Profile, { Availability } from "./profile.jsx";
-import { api, Brand } from "./ui.jsx";
+import AuthScreen from "./features/accounts/auth-screen.jsx";
+import { Accounts } from "./features/accounts/accounts.jsx";
+import { Complaints } from "./features/complaints/complaints.jsx";
+import { Overview } from "./features/dashboard/overview.jsx";
+import { Reports } from "./features/reports/reports.jsx";
+import PickupRequest from "./features/pickups/pickup-request.jsx";
+import { PickupList } from "./features/pickups/pickups.jsx";
+import { Campaigns } from "./features/catalog/campaigns.jsx";
+import { Directory } from "./features/reviews/directory.jsx";
+import { ProgramManager } from "./features/catalog/programs.jsx";
+import { Rewards } from "./features/rewards/rewards.jsx";
+import Profile from "./features/accounts/profile.jsx";
+import { Availability } from "./features/collectors/availability.jsx";
+import { api, Brand } from "./shared/ui.jsx";
 
+// Role menus link to screens hosted in the shared workspace.
 const routes = {
   home: ["Overview", LayoutDashboard],
   pickups: ["Pickups", Truck],
@@ -46,19 +53,32 @@ export default function Workspace() {
   const [notice, setNotice] = useState(null);
   const [logoutBusy, setLogoutBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  // Request versions keep an older response from replacing newer dashboard data.
   const requestVersion = useRef(0);
   const foregroundRefreshes = useRef(0);
   const userId = user?._id;
   const role = user?.role;
   const trackingComplaints = screen === "complaints" && (role === "customer" || role === "admin");
   const trackingPickups = role === "customer" && ["home", "pickups"].includes(screen);
-  const trackedField = data && (trackingComplaints ? "complaints" : trackingPickups ? "pickups" : null);
+  let trackedField = null;
+  if (data && trackingComplaints) trackedField = "complaints";
+  if (data && trackingPickups) trackedField = "pickups";
 
   useEffect(() => {
     let mounted = true;
-    api("session").then(({ user }) => { if (mounted) setUser(user); })
-      .catch((error) => { if (mounted) setNotice({ error: true, text: error.message }); })
-      .finally(() => { if (mounted) setLoading(false); });
+
+    async function loadSession() {
+      try {
+        const { user } = await api("session");
+        if (mounted) setUser(user);
+      } catch (error) {
+        if (mounted) setNotice({ error: true, text: error.message });
+      } finally {
+        if (mounted) setLoading(false);
+      }
+    }
+
+    loadSession();
     return () => { mounted = false; };
   }, []);
 
@@ -66,10 +86,17 @@ export default function Workspace() {
     if (!userId) return;
     let mounted = true;
     const version = ++requestVersion.current;
-    api("dashboard").then((result) => {
-      if (mounted && version === requestVersion.current) setData(result);
-    })
-      .catch((error) => { if (mounted) setNotice({ error: true, text: error.message }); });
+
+    async function loadDashboard() {
+      try {
+        const result = await api("dashboard");
+        if (mounted && version === requestVersion.current) setData(result);
+      } catch (error) {
+        if (mounted) setNotice({ error: true, text: error.message });
+      }
+    }
+
+    loadDashboard();
     return () => { mounted = false; };
   }, [userId]);
 
@@ -78,17 +105,18 @@ export default function Workspace() {
     let active = true;
     let pending = false;
 
+    // Refresh only the open pickup or complaint list while the customer or admin is viewing it.
     async function refreshTrackedRecords() {
       if (pending || foregroundRefreshes.current || document.visibilityState !== "visible") return;
       const version = requestVersion.current;
       pending = true;
       try {
         const result = await api(trackedField === "complaints" ? "complaints" : "dashboard");
-        if (active && version === requestVersion.current) {
-          setData((current) => current?.user?._id === userId
-            ? { ...current, [trackedField]: result[trackedField] }
-            : current);
-        }
+        if (!active || version !== requestVersion.current) return;
+        setData((current) => {
+          if (current?.user?._id !== userId) return current;
+          return { ...current, [trackedField]: result[trackedField] };
+        });
       } catch {
         // Keep the last successful tracking view during a background failure.
       } finally {
@@ -140,6 +168,7 @@ export default function Workspace() {
     }
   }
 
+  // Feature forms use one save function. A successful write refreshes the dashboard.
   async function mutate(path, method, body, message) {
     setNotice(null);
     let result;

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { report } from "../backend/reports.js";
-import { timeZone } from "../backend/scheduling.js";
+import { report } from "../backend/features/reports/reports.js";
+import { timeZone } from "../backend/shared/scheduling.js";
 
 const admin = { role: "admin" };
 const emptyPickups = { counts: [], waste: [], customers: [], collectors: [], ratings: [], customerActivity: [] };
@@ -11,7 +11,10 @@ function fixture(pickups = emptyPickups, rewards = { periods: [], earned: [] }) 
   const db = { collection: (name) => ({
     aggregate(pipeline) {
       pipelines.set(name, pipeline);
-      return { next: async () => structuredClone(name === "pickups" ? pickups : rewards) };
+      return {
+        next: async () => structuredClone(name === "pickups" ? pickups : rewards),
+        toArray: async () => [],
+      };
     },
   }) };
   return { db, pipelines };

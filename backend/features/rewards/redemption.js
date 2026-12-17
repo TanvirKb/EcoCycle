@@ -1,0 +1,37 @@
+import { z } from "zod";
+import { requireCondition, requireRole } from "../../shared/http.js";
+import { id } from "../../shared/scheduling.js";
+import { rewardCost } from "../catalog/programs.js";
+
+export const redemptionSchema = z.object({
+  requestId: id.transform((value) => value.toLowerCase()), expectedPoints: rewardCost,
+});
+
+export async function redeemReward({ client, db }, user, rewardId, { requestId, expectedPoints }) {
+  requireRole(user, "customer");
+  const ledger = db.collection("ledger");
+  const _id = `redemption:${user._id}:${requestId}`;
+  return client.withSession((session) => session.withTransaction(async () => {
+    // A repeated confirmation returns the original result without deducting points again.
+    const previous = await ledger.findOne({ _id, customerId: user._id }, { session });
+    if (previous) {
+      requireCondition(previous.rewardId === rewardId && previous.points === -expectedPoints, 409,
+        "This confirmation was already used for a different redemption.");
+      return { points: previous.balanceAfter };
+    }
+    const reward = await db.collection("rewards").findOne({ _id: rewardId, active: true }, { session });
+    requireCondition(reward, 404, "This reward is unavailable.");
+    requireCondition(rewardCost.safeParse(reward.points).success && reward.points === expectedPoints, 409,
+      "The reward cost changed. Refresh and confirm the current cost.");
+    // Check and deduct the points together, then write the receipt in the same transaction.
+    const result = await db.collection("users").findOneAndUpdate({
+      _id: user._id, role: "customer", points: { $gte: reward.points },
+    }, { $inc: { points: -reward.points } }, { session, returnDocument: "after" });
+    requireCondition(result, 409, "You don't have enough points.");
+    await ledger.insertOne({
+      _id, customerId: user._id, rewardId, label: reward.title, type: "redeemed",
+      points: -reward.points, balanceAfter: result.points, createdAt: new Date(),
+    }, { session });
+    return { points: result.points };
+  }));
+}

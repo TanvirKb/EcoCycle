@@ -21,6 +21,7 @@ export function databaseErrorMessage(error) {
   return null;
 }
 
+// Reuse the connection across requests. Clear a failed connection so the next request can retry.
 export function database() {
   connection ??= connect().catch((error) => {
     connection = undefined;
@@ -49,6 +50,7 @@ async function connect() {
         { key: { createdAt: 1 } },
         { key: { customerId: 1, scheduledAt: -1 } },
         { key: { collectorId: 1, scheduledAt: -1 } },
+        // A reserved time slot can belong to only one pickup per collector.
         { key: { collectorId: 1, scheduledAt: 1 }, unique: true, partialFilterExpression: { reserved: true } },
       ]),
       db.collection("ledger").createIndex({ customerId: 1, createdAt: -1 }),

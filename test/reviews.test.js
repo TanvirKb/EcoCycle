@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { dashboard } from "../backend/dashboard.js";
-import { createReview, reviewSchema } from "../backend/programs.js";
+import { createReview, reviewSchema } from "../backend/features/reviews/reviews.js";
 
 const customer = { _id: "customer", role: "customer", name: "Customer" };
 const collector = { _id: "collector", role: "collector", name: "Collector", status: "active" };
