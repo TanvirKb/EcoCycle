@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { report } from "../backend/reports.js";
+import { report } from "../backend/features/reports/reports.js";
 
 const collector = { _id: "collector", role: "collector" };
 const glass = { categoryId: "glass", name: "Glass", quantity: 3.25 };
@@ -23,6 +23,7 @@ const reviews = [
   { _id: "external", collectorId: "other", rating: 1 },
 ];
 
+// Apply the report's date and collector filters to fixture pickups and reviews.
 const db = { collection(name) {
   assert.equal(name, "pickups");
   return { aggregate(pipeline) {

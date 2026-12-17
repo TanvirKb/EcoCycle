@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import sharp from "sharp";
-import { identifyWaste, validateImage } from "../backend/integrations.js";
-import { createPickup, imageSchema } from "../backend/pickups.js";
+import { identifyWaste, validateImage } from "../backend/integrations/index.js";
+import { createPickup, imageSchema } from "../backend/features/pickups/pickups.js";
 
 const samples = [
   ["Plastic", '<path d="M54 16h20v22l14 17v55H40V55l14-17z" fill="#79b8ee"/><path d="M45 70h38v19H45z" fill="#237bb5"/>'],

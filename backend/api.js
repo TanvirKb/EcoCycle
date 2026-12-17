@@ -3,28 +3,28 @@ import { z } from "zod";
 import {
   cookieOptions, currentUser, issueSession, login, loginSchema, logout, profileSchema,
   publicUser, register, registrationSchema, sessionCookie,
-} from "./auth.js";
+} from "./features/accounts/auth.js";
 import { dashboard } from "./dashboard.js";
 import { database, databaseErrorMessage } from "../database/mongo.js";
-import { HttpError, readBody, requireCondition, requireRole } from "./http.js";
-import { emailConfigured, identifyWaste, reversePickupAddress } from "./integrations.js";
-import { dispatchEmails, validCronAuthorization } from "./notifications.js";
+import { HttpError, readBody, requireCondition, requireRole } from "./shared/http.js";
+import { emailConfigured, identifyWaste, reversePickupAddress } from "./integrations/index.js";
+import { dispatchEmails, validCronAuthorization } from "./features/notifications/notifications.js";
 import {
   actionSchema, createPickup, getPickupImage, getPickupRoute, imageSchema,
   pickupSchema, routeSchema, updatePickup,
-} from "./pickups.js";
-import {
-  campaignSchema, categorySchema, categoryUpdateSchema, complaintResponseSchema, complaintSchema, createComplaint, createReview,
-  redeemReward, redemptionSchema, respondToComplaint, reviewSchema, rewardSchema, saveProgram, verifyCollector, verifySchema,
-} from "./programs.js";
-import { report } from "./reports.js";
-import { availabilitySchema, coordinates, id } from "./scheduling.js";
+} from "./features/pickups/pickups.js";
+import { campaignSchema, categorySchema, categoryUpdateSchema, rewardSchema, saveProgram } from "./features/catalog/programs.js";
+import { complaintResponseSchema, complaintSchema, createComplaint, listComplaints, respondToComplaint } from "./features/complaints/complaints.js";
+import { createReview, reviewSchema } from "./features/reviews/reviews.js";
+import { redeemReward, redemptionSchema } from "./features/rewards/redemption.js";
+import { availabilitySchema, verifyCollector, verifySchema } from "./features/collectors/collectors.js";
+import { report } from "./features/reports/reports.js";
+import { coordinates, id } from "./shared/scheduling.js";
 
 const json = (data, status = 200) => NextResponse.json(data, {
   status, headers: { "Cache-Control": "private, no-store" },
 });
 const programSchemas = { categories: categorySchema, campaigns: campaignSchema, rewards: rewardSchema };
-const programTypes = Object.keys(programSchemas);
 
 function checkedId(value) {
   requireCondition(id.safeParse(value).success, 404, "Item not found.");
@@ -38,6 +38,7 @@ function sameOrigin(request) {
   requireCondition(host === request.headers.get("host") || host === request.nextUrl.host, 403, "Cross-site requests are unavailable.");
 }
 
+// Check the origin and session here before handing the request to a feature.
 export async function handle(request, context) {
   try {
     const { path } = await context.params;
@@ -74,16 +75,12 @@ export async function handle(request, context) {
     requireCondition(user, 401, "Sign in to continue.");
 
     let response;
-    switch (path.length) {
-      case 1:
-        response = await handleTopLevelRequest(request, connection, user, section);
-        break;
-      case 2:
-        if (method === "PATCH") response = await updateResource(request, connection, user, section, item);
-        break;
-      case 3:
-        response = await handleResourceAction(request, connection, user, section, item, subroute);
-        break;
+    if (path.length === 1) {
+      response = await handleTopLevelRequest(request, connection, user, section);
+    } else if (path.length === 2 && method === "PATCH") {
+      response = await updateResource(request, connection, user, section, item);
+    } else if (path.length === 3) {
+      response = await handleResourceAction(request, connection, user, section, item, subroute);
     }
     return response ?? json({ error: "Endpoint not found." }, 404);
   } catch (error) {
@@ -101,6 +98,7 @@ export async function handle(request, context) {
   }
 }
 
+// Routes with one path segment serve dashboard data and create feature records.
 async function handleTopLevelRequest(request, connection, user, section) {
   const { db } = connection;
   const { method } = request;
@@ -119,30 +117,40 @@ async function handleTopLevelRequest(request, connection, user, section) {
     await db.collection("users").updateOne({ _id: user._id }, { $set: data });
     return json({ ok: true });
   }
-  if (method === "POST") {
-    if (section === "pickup-address") {
-      requireRole(user, "customer");
-      return json(await reversePickupAddress(await readBody(request, coordinates)));
-    }
-    if (section === "pickups") {
-      const result = await createPickup(connection, user, await readBody(request, pickupSchema));
-      scheduleEmailDelivery(db, result._id);
-      return json(result, 201);
-    }
-    if (section === "complaints") return json(await createComplaint(db, user, await readBody(request, complaintSchema)), 201);
-    if (section === "reviews") return json(await createReview(db, user, await readBody(request, reviewSchema)), 201);
-    if (section === "waste-suggestion" || section === "vision") {
-      requireRole(user, "customer");
-      const { image } = await readBody(request, z.object({ image: imageSchema }));
-      const categories = await db.collection("categories").find({ active: true }, { projection: { name: 1 } }).toArray();
-      return json(await identifyWaste(image, categories));
-    }
-    if (programTypes.includes(section)) {
-      return json(await saveProgram(db, user, section, await readBody(request, programSchemas[section])), 201);
-    }
+  if (method !== "POST") return;
+
+  if (section === "pickup-address") {
+    requireRole(user, "customer");
+    const point = await readBody(request, coordinates);
+    return json(await reversePickupAddress(point));
+  }
+  if (section === "pickups") {
+    const data = await readBody(request, pickupSchema);
+    const result = await createPickup(connection, user, data);
+    scheduleEmailDelivery(db, result._id);
+    return json(result, 201);
+  }
+  if (section === "complaints") {
+    const data = await readBody(request, complaintSchema);
+    return json(await createComplaint(db, user, data), 201);
+  }
+  if (section === "reviews") {
+    const data = await readBody(request, reviewSchema);
+    return json(await createReview(db, user, data), 201);
+  }
+  if (section === "waste-suggestion" || section === "vision") {
+    requireRole(user, "customer");
+    const { image } = await readBody(request, z.object({ image: imageSchema }));
+    const categories = await db.collection("categories").find({ active: true }, { projection: { name: 1 } }).toArray();
+    return json(await identifyWaste(image, categories));
+  }
+  if (Object.hasOwn(programSchemas, section)) {
+    const data = await readBody(request, programSchemas[section]);
+    return json(await saveProgram(db, user, section, data), 201);
   }
 }
 
+// PATCH routes work on an existing record identified by its UUID.
 async function updateResource(request, connection, user, section, item) {
   const { db } = connection;
   const itemId = checkedId(item);
@@ -158,12 +166,13 @@ async function updateResource(request, connection, user, section, item) {
   if (section === "complaints") {
     return json(await respondToComplaint(db, user, itemId, await readBody(request, complaintResponseSchema)));
   }
-  if (programTypes.includes(section)) {
+  if (Object.hasOwn(programSchemas, section)) {
     const schema = section === "categories" ? categoryUpdateSchema : programSchemas[section];
     return json(await saveProgram(db, user, section, await readBody(request, schema), itemId));
   }
 }
 
+// Nested routes handle actions on an existing pickup or reward.
 async function handleResourceAction(request, connection, user, section, item, subroute) {
   const { db } = connection;
   const { method } = request;
@@ -179,6 +188,7 @@ async function handleResourceAction(request, connection, user, section, item, su
   }
 }
 
+// Pickup writes queue emails in MongoDB. This starts delivery after the response.
 function scheduleEmailDelivery(db, pickupId) {
   if (emailConfigured()) {
     after(() => dispatchEmails(db, 3, { pickupId }).catch(() => console.error("EcoCycle email dispatch failed")));

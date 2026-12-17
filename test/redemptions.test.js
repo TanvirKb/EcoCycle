@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { dashboard } from "../backend/dashboard.js";
-import { redeemReward, redemptionSchema } from "../backend/programs.js";
+import { redeemReward, redemptionSchema } from "../backend/features/rewards/redemption.js";
 
 const customer = { _id: "customer", role: "customer" };
 const reward = { _id: "reward", title: "Configured reward", active: true, points: 10 };
@@ -34,6 +34,7 @@ function fixture(points) {
       entries.push(entry);
     },
   }) };
+  // The fixture serializes transactions and restores the balance if a ledger write fails.
   const client = { withSession: (run) => run({ withTransaction(transaction) {
     const job = pending.then(async () => {
       const previous = account.points;

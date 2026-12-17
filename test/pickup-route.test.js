@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getPickupRoute, routeSchema } from "../backend/pickups.js";
+import { getPickupRoute, routeSchema } from "../backend/features/pickups/pickups.js";
 
 const origin = { lat: 23.7265, lng: 90.3978 };
 const destination = { lat: 23.8103, lng: 90.4125 };

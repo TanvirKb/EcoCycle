@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { actionSchema, createPickup, listPickups, updatePickup } from "../backend/pickups.js";
+import { actionSchema, createPickup, listPickups, updatePickup } from "../backend/features/pickups/pickups.js";
 
 const paperId = "3d93ff9f-9e04-4c96-82ec-e2e4542afd41";
 const organicId = "71f1bb21-39ba-424a-b5e8-2d8a026c44c5";

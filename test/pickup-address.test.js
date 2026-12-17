@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { reversePickupAddress } from "../backend/integrations.js";
-import { coordinates } from "../backend/scheduling.js";
+import { reversePickupAddress } from "../backend/integrations/index.js";
+import { coordinates } from "../backend/shared/scheduling.js";
 
 const point = { lat: 23.8103, lng: 90.4125 };
 

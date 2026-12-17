@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { dashboard } from "../backend/dashboard.js";
-import { createPickup } from "../backend/pickups.js";
-import { categorySchema, categoryUpdateSchema, saveProgram } from "../backend/programs.js";
+import { createPickup } from "../backend/features/pickups/pickups.js";
+import { categorySchema, categoryUpdateSchema, saveProgram } from "../backend/features/catalog/programs.js";
 
 const admin = { _id: "admin", role: "admin" };
 const customer = { _id: "customer", role: "customer" };

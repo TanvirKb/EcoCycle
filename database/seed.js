@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { hashPassword } from "../backend/auth.js";
+import { hashPassword } from "../backend/features/accounts/auth.js";
 import { database, databaseErrorMessage } from "./mongo.js";
 
 const seedSettings = z.object({
@@ -22,6 +22,7 @@ const settingsHelp = {
   ADMIN_NAME: "Set ADMIN_NAME to 2–80 characters in .env.local or leave out that setting.",
 };
 
+// Insert missing starter categories while preserving any settings already saved by administrators.
 async function seedCategories(categories) {
   for (const [name, pointsPerKg] of starterCategories) {
     await categories.updateOne(

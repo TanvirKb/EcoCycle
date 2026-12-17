@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  complaintResponseSchema, complaintSchema, createComplaint, listComplaints, respondToComplaint,
-} from "../backend/programs.js";
+import { complaintResponseSchema, complaintSchema, createComplaint, listComplaints, respondToComplaint } from "../backend/features/complaints/complaints.js";
 
 const customer = { _id: "customer", role: "customer", name: "Customer" };
 const otherCustomer = { ...customer, _id: "other-customer" };

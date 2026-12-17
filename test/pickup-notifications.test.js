@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { dispatchEmails, queuePickupEmails, validCronAuthorization } from "../backend/notifications.js";
-import { createPickup, listPickups, updatePickup } from "../backend/pickups.js";
+import { dispatchEmails, queuePickupEmails, validCronAuthorization } from "../backend/features/notifications/notifications.js";
+import { createPickup, listPickups, updatePickup } from "../backend/features/pickups/pickups.js";
 
 const customer = { _id: "customer", role: "customer", name: "Ava <Test>", email: "customer@example.test" };
 const collector = {
