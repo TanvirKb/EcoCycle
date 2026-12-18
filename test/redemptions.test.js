@@ -34,7 +34,7 @@ function fixture(points) {
       entries.push(entry);
     },
   }) };
-  // The fixture serializes transactions and restores the balance if a ledger write fails.
+  // Simulate transactions and roll back the balance if saving fails.
   const client = { withSession: (run) => run({ withTransaction(transaction) {
     const job = pending.then(async () => {
       const previous = account.points;

@@ -2,18 +2,10 @@
 
 import { useRef, useState } from "react";
 import { Camera, ScanLine } from "lucide-react";
-import { api, Field } from "../../shared/ui.jsx";
+import { api, Field, isValidImageFile, readImage } from "../../shared/ui.jsx";
 
-function readImage(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("The image could not be read."));
-    reader.onload = () => resolve({ type: file.type, data: reader.result.split(",")[1] });
-    reader.readAsDataURL(file);
-  });
-}
-
-// Prepare the optional pickup photo and request a category suggestion when the customer asks.
+// Member 4 (Module 2) - Gemini waste image scan
+// Read the uploaded image and request a suggestion from Gemini.
 export function usePickupPhoto() {
   const photoInput = useRef(null);
   const [image, setImage] = useState(null);
@@ -33,27 +25,33 @@ export function usePickupPhoto() {
     const file = input.files[0];
     clearPhoto();
     if (!file) return;
-    if (!["image/jpeg", "image/png"].includes(file.type) || !file.size || file.size > 2 * 1024 * 1024) {
+    if (!isValidImageFile(file)) {
       setImageError("Choose a nonempty JPEG or PNG up to 2 MB.");
       input.value = "";
       return;
     }
     setReading(true);
-    try { setImage(await readImage(file)); }
-    catch (failure) {
+    try {
+      setImage(await readImage(file));
+    } catch (failure) {
       input.value = "";
       setImageError(failure.message);
+    } finally {
+      setReading(false);
     }
-    finally { setReading(false); }
   }
 
   async function scan() {
     setScanning(true);
     setAnalysis(null);
     setImageError("");
-    try { setAnalysis(await api("waste-suggestion", "POST", { image })); }
-    catch (failure) { setImageError(`${failure.message} You can select a category manually.`); }
-    finally { setScanning(false); }
+    try {
+      setAnalysis(await api("waste-suggestion", "POST", { image }));
+    } catch (failure) {
+      setImageError(`${failure.message} You can select a category manually.`);
+    } finally {
+      setScanning(false);
+    }
   }
 
   function readyForReview() {
@@ -70,7 +68,7 @@ export function usePickupPhoto() {
   return { photoInput, image, analysis, scanning, reading, imageError, changeImage, scan, removePhoto, readyForReview };
 }
 
-// Display the suggested category and let the customer choose whether to apply it.
+// Show the suggested category. The customer can use it or choose another.
 export function PickupPhoto({ photo, categories, onSelectCategory }) {
   const { photoInput, image, analysis, scanning, reading, imageError, changeImage, scan, removePhoto } = photo;
   const suggestion = categories.find(({ _id }) => _id === analysis?.suggestion?._id);
@@ -88,6 +86,12 @@ export function PickupPhoto({ photo, categories, onSelectCategory }) {
       <div role="status">
         {suggestion && <strong>Suggested category · {suggestion.name}</strong>}
         <p>{analysis.explanation}</p>
+        {analysis.percentages && <div className="stack">
+          <small>Approximate share of visible waste</small>
+          {analysis.percentages.filter(({ percentage }) => percentage > 0).map(({ name, percentage }) => <div className="row between" key={name}>
+            <span>{name}</span><strong>{percentage}%</strong>
+          </div>)}
+        </div>}
         {!suggestion && <p>Choose the waste category manually.</p>}
       </div>
       {suggestion && <button type="button" className="button small" onClick={() => onSelectCategory(suggestion._id)}>Use suggestion</button>}

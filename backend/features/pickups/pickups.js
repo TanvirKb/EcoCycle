@@ -1,21 +1,24 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { requireCondition, requireRole } from "../../shared/http.js";
-import { computeRoute, validateImage } from "../../integrations/index.js";
+import { computeRoute } from "../../integrations/index.js";
+import { imageSchema, imageResponse, validateImage } from "../../shared/images.js";
 import { isAvailable } from "../collectors/collectors.js";
 import { queuePickupEmails } from "../notifications/notifications.js";
 import { coordinates, id, notes, slotSchema } from "../../shared/scheduling.js";
 
 const quantity = z.number().positive().max(100000);
-export const imageSchema = z.object({
-  type: z.enum(["image/jpeg", "image/png"]),
-  data: z.base64().max(2796204),
-});
+
+// Member 4 (Module 2) - Gemini waste image scan
+export { imageSchema };
+
+// Member 1 (Module 1) - Pickup requests
 export const pickupSchema = z.object({
   categoryId: id, estimate: quantity, scheduledAt: slotSchema,
   address: z.string().trim().min(5).max(240), point: coordinates,
   description: notes.default(""), image: imageSchema.nullish(),
 });
+// Shared by Members 1, 2 and 3 - Allowed pickup actions
 export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("assign"), collectorId: id }),
   z.object({ action: z.literal("reschedule"), scheduledAt: slotSchema }),
@@ -28,11 +31,13 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("complete") }),
   z.object({ action: z.literal("cancel") }),
 ]);
+// Member 2 (Module 2) - Collector routes using OpenRouteService
 export const routeSchema = z.object({
   origin: z.union([coordinates, z.string().trim().min(5).max(240)]),
 });
 
-// Customers see their own requests, collectors see their assignments, and admins can see all pickups.
+// Shared - Pickup access
+// Customers see their requests, collectors see their jobs and admins see all pickups.
 const visibleTo = (user) => {
   if (user.role === "admin") return {};
   return user.role === "customer" ? { customerId: user._id } : { collectorId: user._id };
@@ -50,12 +55,14 @@ export async function getPickup(db, user, pickupId, session) {
   return pickup;
 }
 
+// Member 4 (Module 3) - Waste categories and point rules
 function rewardRule(category) {
   const recyclable = category.recyclable === true;
   return { recyclable, pointsPerKg: recyclable ? (category.pointsPerKg ?? 0) : 0 };
 }
 
-// Booking saves the pickup, its optional photo, and notification jobs together.
+// Member 1 (Module 1) - Pickup requests
+// Save the pickup, photo and queued emails together.
 export async function createPickup({ client, db }, user, { image, ...data }) {
   requireRole(user, "customer");
   const file = await validateImage(image);
@@ -64,12 +71,13 @@ export async function createPickup({ client, db }, user, { image, ...data }) {
   await client.withSession((session) => session.withTransaction(async () => {
     const category = await db.collection("categories").findOne({ _id: data.categoryId, active: true }, { session });
     requireCondition(category, 400, "Choose an active waste category.");
+    // Member 4 (Module 1) - Recycling campaigns
     const campaigns = await db.collection("campaigns").find({
       categoryId: category._id, startsAt: { $lte: now }, endsAt: { $gt: now },
     }, { session }).toArray();
     const pickup = {
       _id, ...data, categoryName: category.name, createdAt: now,
-      // Keep the requested category's points rule as it was at booking.
+      // Save the points rate used when this pickup was booked.
       categoryRewardRule: rewardRule(category),
       customerId: user._id, customerName: user.name, customerEmail: user.email,
       collectorId: null, collectorName: null, collectorEmail: null,
@@ -84,16 +92,16 @@ export async function createPickup({ client, db }, user, { image, ...data }) {
   return { _id };
 }
 
+// Member 1 (Module 1) - Pickup requests
 export async function getPickupImage(db, user, pickupId) {
   await getPickup(db, user, pickupId);
   const image = await db.collection("pickupImages").findOne({ _id: pickupId });
   requireCondition(image, 404, "Pickup image not found.");
-  return new Response(Buffer.from(image.data, "base64"), {
-    headers: { "Content-Type": image.type, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" },
-  });
+  return imageResponse(image);
 }
 
-// Routing uses the pickup's saved point after checking who can access the job.
+// Member 2 (Module 2) - Collector routes using OpenRouteService
+// Check who can open the job, then use the saved pickup location.
 export async function getPickupRoute(db, user, pickupId, origin) {
   requireRole(user, "collector");
   requireCondition(user.status === "active", 403, "Collector approval is required.");
@@ -104,16 +112,19 @@ export async function getPickupRoute(db, user, pickupId, origin) {
   return computeRoute(origin, destination.data);
 }
 
+// Member 3 (Module 1) - Earn recycling points
 function pointsForWeight(quantity, pointsPerKg) {
+  // Use exact decimal arithmetic so rounding cannot award the wrong number of points.
   const [mantissa, exponent = "0"] = quantity.toString().split("e");
   const [whole, fraction = ""] = mantissa.split(".");
-  // Quantities are at most 100,000 kg, so exponential notation only occurs for small fractions.
+  // Handle very small weights written in scientific notation.
   const scale = fraction.length - Number(exponent);
   const units = BigInt(whole + fraction);
   return Number(units * BigInt(pointsPerKg) / (10n ** BigInt(scale)));
 }
 
-// Save the measured quantities and the points calculation for use when the pickup completes.
+// Member 2 (Module 3) - Collected waste records
+// Save actual weights and calculate the points for each category.
 async function collectionDetails(db, session, pickup, quantities, notes) {
   const categoryIds = quantities.map(({ categoryId }) => categoryId);
   requireCondition(new Set(categoryIds).size === categoryIds.length, 400, "Enter each waste category once.");
@@ -122,7 +133,8 @@ async function collectionDetails(db, session, pickup, quantities, notes) {
   const categoriesById = new Map(categories.map((category) => [category._id, category]));
   const entries = quantities.map(({ categoryId, quantity }) => {
     const category = categoriesById.get(categoryId);
-    const savedRule = categoryId === pickup.categoryId && pickup.categoryRewardRule;
+    const isRequestedCategory = categoryId === pickup.categoryId;
+    const savedRule = isRequestedCategory && pickup.categoryRewardRule;
     const { recyclable, pointsPerKg } = savedRule || rewardRule(category);
     const rewardEligible = recyclable && Boolean(savedRule || category.active);
     return {
@@ -134,9 +146,10 @@ async function collectionDetails(db, session, pickup, quantities, notes) {
   return { entries, notes, recordedAt: new Date() };
 }
 
-// Completion adds a reward entry and updates the customer balance in the same pickup transaction.
+// Member 3 (Module 1) - Earn recycling points
+// Add the earned points to the balance and save the points history.
 async function awardPoints(db, session, pickup) {
-  // Older entries use the eligibility information available when they were recorded.
+  // Use the saved eligibility rules for older records.
   const eligible = pickup.collection.entries.some(({ categoryId, recyclable, rewardEligible }) =>
     categoryId === pickup.categoryId && (rewardEligible ?? (recyclable !== false))
   );
@@ -152,7 +165,8 @@ async function awardPoints(db, session, pickup) {
   return total;
 }
 
-// Collector actions can advance a pickup only from the listed starting status.
+// Member 1 (Module 3) - Pickup tracking and status
+// These are the allowed pickup status changes.
 const transitions = {
   accept: { from: "assigned", to: "accepted", event: "accepted" },
   depart: { from: "accepted", to: "on the way", event: "departed" },
@@ -164,6 +178,7 @@ const unassigned = { collectorId: null, collectorName: null, collectorEmail: nul
 
 async function planChange(db, session, user, pickup, input) {
   const { action } = input;
+  // Member 2 (Module 1) - Availability and job acceptance
   if (action === "assign") {
     requireRole(user, "admin");
     requireCondition(pickup.status === "pending" && pickup.scheduledAt > new Date(), 409, "Only future pending pickups can be assigned.");
@@ -181,6 +196,7 @@ async function planChange(db, session, user, pickup, input) {
     requireCondition(pickup.status === "assigned", 409, "Only assigned pickups can be declined.");
     return { status: "pending", event: "declined", fields: unassigned };
   }
+  // Member 1 (Module 3) - Pickup tracking and status
   if (action === "reschedule") {
     requireRole(user, "admin", "customer", "collector");
     requireCondition(openPickupStates.includes(pickup.status) &&
@@ -197,7 +213,9 @@ async function planChange(db, session, user, pickup, input) {
   requireRole(user, "collector");
   requireCondition(pickup.status === from, 409, "This pickup has already moved to a different stage.");
   const fields = {};
+  // Member 2 (Module 3) - Collected waste records
   if (action === "collect") fields.collection = await collectionDetails(db, session, pickup, input.quantities, input.notes);
+  // Member 3 (Module 1) - Earn recycling points
   if (action === "complete") {
     fields.completedAt = new Date();
     fields.earnedPoints = await awardPoints(db, session, pickup);
@@ -205,7 +223,8 @@ async function planChange(db, session, user, pickup, input) {
   return { status: to, event, fields };
 }
 
-// One transaction saves the action's effects, status history, and notification jobs.
+// Shared - Save pickup changes in one transaction
+// Save the status history, collection or points changes, and queued emails together.
 export async function updatePickup({ client, db }, user, pickupId, input) {
   if (user.role === "collector") requireCondition(user.status === "active", 403, "Collector approval is required.");
   return client.withSession((session) => session.withTransaction(async () => {
@@ -220,9 +239,12 @@ export async function updatePickup({ client, db }, user, pickupId, input) {
       $set: { ...fields, status, updatedAt: entry.at }, $push: { history: entry },
     }, { session });
     const updated = { ...pickup, ...fields, status };
-    await queuePickupEmails(db,
-      event === "rescheduled" ? { ...updated, collectorName: pickup.collectorName, collectorEmail: pickup.collectorEmail } : updated,
-      event, historyIndex, session);
+    // Notify the previous collector when a pickup is rescheduled and unassigned.
+    if (event === "rescheduled") {
+      updated.collectorName = pickup.collectorName;
+      updated.collectorEmail = pickup.collectorEmail;
+    }
+    await queuePickupEmails(db, updated, event, historyIndex, session);
     return { status };
   }));
 }

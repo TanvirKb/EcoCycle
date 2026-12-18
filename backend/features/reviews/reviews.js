@@ -3,6 +3,7 @@ import { HttpError, requireCondition, requireRole } from "../../shared/http.js";
 import { getPickup } from "../pickups/pickups.js";
 import { id, notes } from "../../shared/scheduling.js";
 
+// Member 3 (Module 3) - Reviews and ratings
 export const reviewSchema = z.object({
   pickupId: id, rating: z.number().int().min(1).max(5), comment: notes.min(2).max(500),
 });
@@ -13,7 +14,7 @@ export async function createReview(db, user, { pickupId, rating, comment }) {
   requireCondition(pickup.status === "completed", 409, "Review a pickup after it is completed.");
   requireCondition(pickup.collectorId, 409, "This pickup has no assigned collector to review.");
   try {
-    // The pickup ID is the review's unique key, allowing one review per completed pickup.
+    // Use the pickup ID so each pickup can be reviewed only once.
     await db.collection("reviews").insertOne({
       _id: pickupId, customerId: user._id, collectorId: pickup.collectorId, name: user.name, rating, comment, createdAt: new Date(),
     });
@@ -24,7 +25,7 @@ export async function createReview(db, user, { pickupId, rating, comment }) {
   return { _id: pickupId };
 }
 
-// Use all reviews for the rating summary and return only the ten newest comments.
+// Calculate the average from all reviews and show the 10 latest.
 export async function collectorDirectory(db, collectorId) {
   return db.collection("users").aggregate([
     { $match: { role: "collector", ...(collectorId ? { _id: collectorId } : { status: "active" }) } },

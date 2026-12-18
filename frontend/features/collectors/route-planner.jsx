@@ -5,7 +5,8 @@ import { Navigation } from "lucide-react";
 import { isMapPoint, locate, PickupMap } from "../../shared/map.jsx";
 import { api, Field, Select } from "../../shared/ui.jsx";
 
-// Choose a starting point, then request directions to the pickup's saved location.
+// Member 2 (Module 2) - Collector routes using OpenRouteService
+// Choose the start point and get directions to the customer.
 export default function RoutePlanner({ pickup }) {
   const [route, setRoute] = useState(null);
   const [error, setError] = useState("");
@@ -44,7 +45,7 @@ export default function RoutePlanner({ pickup }) {
     setError("");
     setRoute(null);
     setLastRequest(request);
-    // A location permission failure is handled separately from a route provider error.
+    // Show a different message if location permission fails.
     let locating = request.current;
     try {
       const origin = request.current ? await locate() : request.origin;

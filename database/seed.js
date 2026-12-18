@@ -8,6 +8,7 @@ const seedSettings = z.object({
   ADMIN_PASSWORD: z.string().min(8).max(128),
   ADMIN_NAME: z.string().trim().min(2).max(80).default("EcoCycle Administrator"),
 });
+// Member 4 (Module 3) - Waste categories and point rules
 const starterCategories = [
   ["Plastic", 10],
   ["Paper", 5],
@@ -22,7 +23,7 @@ const settingsHelp = {
   ADMIN_NAME: "Set ADMIN_NAME to 2–80 characters in .env.local or leave out that setting.",
 };
 
-// Insert missing starter categories while preserving any settings already saved by administrators.
+// Add the default categories only if they are missing.
 async function seedCategories(categories) {
   for (const [name, pointsPerKg] of starterCategories) {
     await categories.updateOne(

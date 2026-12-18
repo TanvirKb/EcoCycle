@@ -4,7 +4,8 @@ import { useState } from "react";
 import { Gift, Ticket } from "lucide-react";
 import { displayDate, Empty, Panel, signed } from "../../shared/ui.jsx";
 
-// Show the current points balance, reward costs, confirmation, and transaction history.
+// Member 3 (Module 3) - Redeem rewards
+// Show the points balance, available rewards and redemption history.
 export function Rewards({ data, mutate }) {
   const [selected, setSelected] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -41,6 +42,7 @@ export function Rewards({ data, mutate }) {
         </div>
       </div>}
     </Panel>
+    {/* Member 3 (Module 1) - Earn recycling points */}
     <Panel title="Points history">
       {data.ledger.length ? <ul className="data-list">{data.ledger.map((entry) => <li key={entry._id} className="row between">
         <div><strong>{entry.label}</strong><p className="muted">{displayDate(entry.createdAt, data.timeZone)}{entry.campaignPoints > 0 && ` · Includes ${entry.campaignPoints} bonus points`}</p></div>

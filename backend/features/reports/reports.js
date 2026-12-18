@@ -5,6 +5,7 @@ import { timeZone } from "../../shared/scheduling.js";
 const reportDate = z.union([z.iso.date(), z.iso.datetime({ offset: true })]);
 const collectedStatuses = ["collected", "completed"];
 
+// Shared by Members 2 and 4 - Report date filter
 function dateFilter(parameters) {
   const range = {};
   for (const [field, operator] of [["from", "$gte"], ["to", "$lt"]]) {
@@ -18,7 +19,8 @@ function dateFilter(parameters) {
   return range.$gte || range.$lt ? range : null;
 }
 
-// Group point transactions by their month in the app's time zone.
+// Member 4 (Module 3) - Admin recycling reports
+// Group points earned and redeemed by month using the app time zone.
 function rewardAnalytics(db, range) {
   return db.collection("ledger").aggregate([
     { $match: { ...(range && { createdAt: range }), type: { $in: ["earned", "redeemed"] } } },
@@ -43,6 +45,7 @@ function rewardAnalytics(db, range) {
   ]).next();
 }
 
+// Member 4 (Module 3) - Admin recycling reports
 function adminDetails({ customerActivity = [] }, { periods = [], earned = [] } = {}) {
   const byCustomer = new Map(customerActivity.map((customer) => [customer._id, { ...customer, points: 0 }]));
   for (const { _id, points, name } of earned) {
@@ -67,7 +70,8 @@ function adminDetails({ customerActivity = [] }, { periods = [], earned = [] } =
   };
 }
 
-// Build a collector's summary and table from the same set of assigned jobs.
+// Member 2 (Module 3) - Collector performance report
+// Use the collector's assigned pickups for the totals and table.
 async function collectorReport(db, collectorId, range) {
   const jobs = await db.collection("pickups").aggregate([
     { $match: { collectorId, ...(range && { scheduledAt: range }) } },
@@ -90,7 +94,7 @@ async function collectorReport(db, collectorId, range) {
   const records = jobs.map((job) => {
     counts[job.status] = (counts[job.status] ?? 0) + 1;
     customers.add(job.customerId);
-    const collected = job.status === "collected" || job.status === "completed";
+    const collected = collectedStatuses.includes(job.status);
     const entries = job.entries ?? [];
     let kilograms = null;
     for (const entry of entries) {
@@ -120,11 +124,12 @@ async function collectorReport(db, collectorId, range) {
   };
 }
 
+// Shared - Choose the report by user role
 export async function report(db, user, parameters) {
   requireRole(user, "admin", "collector");
   const range = dateFilter(parameters);
   if (user.role === "collector") return collectorReport(db, user._id, range);
-  // Admin pickup reports use the request date. The collector query uses the scheduled date.
+  // Admin reports use the request date. Collector reports use the pickup date.
   const filter = range ? { createdAt: range } : {};
   const summary = db.collection("pickups").aggregate([
     { $match: filter },

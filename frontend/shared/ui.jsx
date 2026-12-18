@@ -3,7 +3,22 @@
 import { useState } from "react";
 import { Check, ChevronDown, Inbox, LoaderCircle, Recycle } from "lucide-react";
 
-// Frontend features use this helper to call the app's own API and display its error messages.
+// Pickup and campaign photos have the same upload limits.
+export function isValidImageFile(file) {
+  return ["image/jpeg", "image/png"].includes(file.type) && file.size > 0 && file.size <= 2 * 1024 * 1024;
+}
+
+// Read an image before uploading it to the backend.
+export function readImage(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("The image could not be read."));
+    reader.onload = () => resolve({ type: file.type, data: reader.result.split(",")[1] });
+    reader.readAsDataURL(file);
+  });
+}
+
+// Use this function to call the backend API.
 export async function api(path, method = "GET", body) {
   const options = { method };
   if (body !== undefined) {
@@ -43,11 +58,12 @@ export function Panel({ title, description, children, aside }) {
   </section>;
 }
 
-// Shared forms disable their submit button while the save is in progress.
-export function ActionForm({ children, onSubmit, label, className = "form-grid" }) {
+// Disable the submit button until saving is done.
+export function ActionForm({ children, onSubmit, label, className = "form-grid", disabled = false }) {
   const [busy, setBusy] = useState(false);
   async function submit(event) {
     event.preventDefault();
+    if (disabled) return;
     const form = event.currentTarget;
     setBusy(true);
     try {
@@ -58,13 +74,13 @@ export function ActionForm({ children, onSubmit, label, className = "form-grid" 
   }
   return <form className={className} onSubmit={submit}>
     {children}
-    <div className="full"><button className="button primary" disabled={busy}>
+    <div className="full"><button className="button primary" disabled={busy || disabled}>
       {busy ? <LoaderCircle size={17} className="spin" /> : <Check size={17} />}{label}
     </button></div>
   </form>;
 }
 
-// Booking, availability, and rescheduling use these half-hour time options.
+// Create the 30-minute time slots used in forms.
 export const pickupSlots = Array.from({ length: 48 }, (_, index) => {
   const hour = String(Math.floor(index / 2)).padStart(2, "0");
   return `${hour}:${index % 2 ? "30" : "00"}`;
@@ -81,7 +97,7 @@ function offsetAt(date, timeZone) {
   return name.replace("GMT", "") || "+00:00";
 }
 
-// Convert the selected local date and time into the timestamp that the API expects.
+// Convert the selected date and time for the backend.
 export function localIso(value, timeZone) {
   const input = value.length === 10 ? `${value}T00:00` : value;
   const localTime = `${input}:00`;

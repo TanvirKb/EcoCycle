@@ -33,9 +33,15 @@ function configureGemini(t) {
   Object.assign(process.env, env);
 }
 
-const prediction = (category, explanation) => Response.json({ candidates: [{
+const percentageNames = [...samples.map(([name]) => name), "Other or unclear"];
+const prediction = (category, explanation, shares) => Response.json({ candidates: [{
   finishReason: "STOP",
-  content: { parts: [{ thought: true, text: "Internal thought" }, { text: JSON.stringify({ category, explanation }) }] },
+  content: { parts: [{ thought: true, text: "Internal thought" }, { text: JSON.stringify({
+    percentages: Object.fromEntries(percentageNames.map((name) => [
+      name, shares ? shares[name] ?? 0 : name === (category || "Other or unclear") ? 100 : 0,
+    ])),
+    explanation,
+  }) }] },
 }] });
 
 test("Gemini receives decoded images and returns an explanation for each of the five categories", async (t) => {
@@ -46,8 +52,8 @@ test("Gemini receives decoded images and returns an explanation for each of the 
     assert.equal(request.headers["x-goog-api-key"], "fixture-key");
     const body = JSON.parse(request.body);
     const schema = body.generationConfig.responseJsonSchema;
-    assert.deepEqual(schema.properties.category.enum, ["", ...samples.map(([name]) => name)]);
-    assert.deepEqual(schema.required, ["category", "explanation"]);
+    assert.deepEqual(schema.properties.percentages.required, percentageNames);
+    assert.deepEqual(schema.required, ["percentages", "explanation"]);
     const { inlineData } = body.contents[0].parts[1];
     assert.equal(inlineData.mimeType, "image/jpeg");
     const photo = await sharp(Buffer.from(inlineData.data, "base64")).metadata();
@@ -61,6 +67,7 @@ test("Gemini receives decoded images and returns an explanation for each of the 
     const image = await sampleImage(shape, index % 2 ? "jpeg" : "png");
     const result = await identifyWaste(image, activeCategories);
     assert.deepEqual(result.suggestion, categories[index]);
+    assert.deepEqual(result.percentages[0], { name, percentage: 100 });
     assert.match(result.explanation, /The main object resembles/);
   }
   assert.equal(provider.mock.callCount(), 5);
@@ -71,13 +78,36 @@ test("unclear, blocked, and unavailable category results allow manual selection"
   const unclear = await sampleImage('<circle cx="64" cy="64" r="14" fill="#888"/>');
   let response = () => prediction("", "The photo is too blurry to tell.");
   const provider = t.mock.method(globalThis, "fetch", async () => response());
-  assert.deepEqual(await identifyWaste(unclear, categories), { suggestion: null, explanation: "The photo is too blurry to tell." });
+  const result = await identifyWaste(unclear, categories);
+  assert.equal(result.suggestion, null);
+  assert.equal(result.explanation, "The photo is too blurry to tell.");
   response = () => Response.json({ promptFeedback: { blockReason: "SAFETY" } });
   assert.equal((await identifyWaste(unclear, categories)).suggestion, null);
   response = () => prediction("Glass", "This looks like a bottle.");
   assert.equal((await identifyWaste(unclear, [categories[0]])).suggestion, null);
   assert.equal((await identifyWaste(unclear, [{ _id: "organic", name: "Organic Waste" }])).suggestion, null);
   assert.equal(provider.mock.callCount(), 3);
+});
+
+test("mixed waste suggests the largest estimated share and handles ties, unknown waste and invalid totals", async (t) => {
+  configureGemini(t);
+  const photo = await sampleImage(samples[0][1] + samples[1][1]);
+  let shares = { Plastic: 25, Paper: 60, Glass: 15 };
+  t.mock.method(globalThis, "fetch", async () => prediction("", "Mixed waste.", shares));
+  const result = await identifyWaste(photo, categories);
+  assert.deepEqual(result.suggestion, categories[1]);
+  assert.deepEqual(result.percentages.slice(0, 3), [
+    { name: "Paper", percentage: 60 },
+    { name: "Plastic", percentage: 25 },
+    { name: "Glass", percentage: 15 },
+  ]);
+  assert.equal((await identifyWaste(photo, [categories[0]])).suggestion, null);
+  shares = { Plastic: 50, Paper: 50 };
+  assert.equal((await identifyWaste(photo, categories)).suggestion, null);
+  shares = { Plastic: 40, "Other or unclear": 60 };
+  assert.equal((await identifyWaste(photo, categories)).suggestion, null);
+  shares = { Plastic: 80, Paper: 80 };
+  await assert.rejects(() => identifyWaste(photo, categories), { status: 502 });
 });
 
 test("image validation rejects unsupported, corrupt, spoofed and oversized inputs before Gemini", async (t) => {

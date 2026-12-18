@@ -6,7 +6,7 @@ export const metadata = {
   description: "Book waste pickups, manage collections, and earn recycling rewards.",
 };
 
-// This layout loads the common styles and wraps every screen, including the Leaflet map.
+// Use the common styles and layout on every page.
 export default function RootLayout({ children }) {
   return (
     <html lang="en">

@@ -21,7 +21,8 @@ export function databaseErrorMessage(error) {
   return null;
 }
 
-// Reuse the connection across requests. Clear a failed connection so the next request can retry.
+// Shared - MongoDB connection
+// Reuse the database connection and retry if it fails.
 export function database() {
   connection ??= connect().catch((error) => {
     connection = undefined;
@@ -50,7 +51,7 @@ async function connect() {
         { key: { createdAt: 1 } },
         { key: { customerId: 1, scheduledAt: -1 } },
         { key: { collectorId: 1, scheduledAt: -1 } },
-        // A reserved time slot can belong to only one pickup per collector.
+        // One collector can only have one pickup in a reserved time slot.
         { key: { collectorId: 1, scheduledAt: 1 }, unique: true, partialFilterExpression: { reserved: true } },
       ]),
       db.collection("ledger").createIndex({ customerId: 1, createdAt: -1 }),

@@ -13,7 +13,8 @@ function pickupCounts(pickups) {
   };
 }
 
-// Show the signed-in role's key numbers and recent pickup activity.
+// Shared - Dashboard overview
+// Show the totals and recent pickups for the logged-in user.
 export function Overview({ data, mutate, go, onNew }) {
   const { user, pickups, timeZone, summary } = data;
   const { open, completed } = pickupCounts(pickups);

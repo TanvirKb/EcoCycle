@@ -24,7 +24,9 @@ If the seed reports that the network cannot look up Atlas, go back to **Connect 
 
 Pickup changes queue EcoCycle HTML emails with a plain-text alternative in Atlas. Customers receive confirmation, acceptance, rescheduling, cancellation, and completion emails. Collectors receive assignment emails and schedule updates. Both receive reminders about one hour before an accepted pickup. Rescheduling or cancelling invalidates old reminders.
 
-For optional Gemini identification, upload a JPEG or PNG up to 2 MB and 24 megapixels and select **Suggest waste category**. The authenticated customer endpoint `POST /api/waste-suggestion` accepts `{ image: { type, data } }` with Base64 image data. The server validates the image and sends a resized JPEG without photo metadata to Gemini. It returns `{ suggestion, explanation }` where `suggestion` is an active category with `_id` and `name`, or `null` if Gemini is unsure. Plastic, Paper, Glass, Metal, and Electronic Waste are supported. The customer confirms their choice in the existing pickup form.
+For optional Gemini identification, upload a JPEG or PNG up to 2 MB and 24 megapixels and select **Suggest waste category**. The authenticated customer endpoint `POST /api/waste-suggestion` accepts `{ image: { type, data } }` with Base64 image data. The server validates the image and sends a resized JPEG without photo metadata to Gemini. It estimates the visible share of Plastic, Paper, Glass, Metal, Electronic Waste, and other or unclear material. The response includes `suggestion`, `explanation`, and `percentages` when available. The largest share is suggested if it belongs to an active supported category and is higher than every other share. Customers can choose manually at any time.
+
+Administrators can upload one or more campaign JPEG or PNG images (up to 2 MB each) in the campaign editor. The reusable image library stores resized photos individually in MongoDB's `campaignImages` collection, so it can support 100 or more images, subject to available database storage. Campaigns keep an optional `imageId` reference. Select a saved photo to reuse it across campaigns. Customers see the selected image on active campaign cards. The admin library uses `GET /api/campaign-images` and `POST /api/campaign-images`; individual photos use `GET /api/campaign-images/:id`.
 
 Set `SENDGRID_API_KEY` with Mail Send permission and `SENDGRID_FROM_EMAIL` to a verified sender. Set `CRON_SECRET` and schedule `GET /api/cron/emails` every five minutes with `Authorization: Bearer <CRON_SECRET>`. The pickup API attempts delivery in the background after a successful write. The scheduler handles future reminders and retries explicit rate-limit and server errors. A provider timeout or interrupted worker leaves the delivery marked `uncertain` for review, since resending automatically could duplicate a message SendGrid already accepted.
 
@@ -64,9 +66,24 @@ The three parts run as one Next.js app. The browser calls `/api` on the same sit
 | `app/` | Next.js entry points for the layout, home page, and API. |
 | Root configuration | `.env.example` lists settings, `.gitignore` excludes local files, and the package and build configs define dependencies and commands. |
 
-See the [project structure](docs/PROJECT_STRUCTURE.md) for the folder and API inventory and the [member code map](docs/MEMBER_CODE_MAP.md) for feature ownership and workflows. Run the automated checks with `node --test`.
+## Member ownership
 
-MongoDB stores users, sessions, pickups and their status history, private pickup images, categories, campaigns, rewards, the points ledger, complaints, reviews, and queued emails. Pickup completion commits its status and point award together. Reward redemption commits its balance deduction and ledger entry together.
+Search for `Member 1`, `Member 2`, `Member 3`, `Member 4`, or `Shared` in VS Code to find the labeled feature sections in the source code. The module numbers follow the assignment.
+
+| Member | Module 1 | Module 2 | Module 3 |
+| --- | --- | --- | --- |
+| 1 - Md. Sabbir Hossain | Pickup request management | Pickup location mapping (Leaflet) | Pickup tracking, complaint management |
+| 2 - Semanta Ghosh | Collector availability and job acceptance | Collector routing (OpenRouteService) | Collected waste records, collector performance reports |
+| 3 - Md. Nahid Hassan Lemon | Recycling points earning | Email notifications (SendGrid) | Review and rating, reward redemption |
+| 4 - Tanvir Ahmed Kabbo | Recycling campaigns | Waste image identification (Gemini) | Waste categories and reward rules, administrative analytics |
+
+Registration, login, access control, profiles, dashboard composition, and the MongoDB connection are shared. `backend/api.js` connects the feature-specific functions to the existing API routes.
+
+Photo upload rules are shared in `backend/shared/images.js`. The frontend uses `frontend/shared/ui.jsx` to check and read pickup and campaign photos.
+
+Run the automated checks with `node --test`.
+
+MongoDB stores users, sessions, pickups and their status history, private pickup images, categories, campaigns, campaign images, rewards, the points ledger, complaints, reviews, and queued emails. Pickup completion commits its status and point award together. Reward redemption commits its balance deduction and ledger entry together.
 
 ## Manual workflow check
 

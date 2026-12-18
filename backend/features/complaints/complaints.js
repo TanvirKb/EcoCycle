@@ -4,6 +4,7 @@ import { HttpError, requireCondition, requireRole } from "../../shared/http.js";
 import { getPickup } from "../pickups/pickups.js";
 import { id, notes } from "../../shared/scheduling.js";
 
+// Member 1 (Module 3) - Complaints
 export const complaintSchema = z.object({
   pickupId: id, issue: z.enum(["Missed collection", "Incorrect record", "Service issue", "Other"]),
   description: notes.min(5),
@@ -19,7 +20,7 @@ export function listComplaints(db, user) {
   return db.collection("complaints").find(filter).sort({ createdAt: -1 }).toArray();
 }
 
-// The pickup lookup applies customer ownership before the complaint is saved.
+// Check that the pickup belongs to the customer before saving.
 export async function createComplaint(db, user, { pickupId, issue, description }) {
   requireRole(user, "customer");
   await getPickup(db, user, pickupId);
@@ -35,13 +36,15 @@ export async function respondToComplaint(db, user, complaintId, { status, respon
   requireRole(user, "admin");
   const at = new Date();
   const complaints = db.collection("complaints");
-  // Save a status change or a new response as one history entry.
-  const filter = { _id: complaintId, ...(!response && { status: { $ne: status } }) };
+  // Save each status change or reply in the complaint history.
+  const filter = { _id: complaintId };
+  if (!response) filter.status = { $ne: status };
   const { matchedCount } = await complaints.updateOne(filter, {
     $set: { status, updatedAt: at }, $push: { responses: { text: response, status, at, author: user.name } },
   });
   if (!matchedCount) {
-    requireCondition(!response && await complaints.findOne({ _id: complaintId }, { projection: { _id: 1 } }), 404, "Complaint not found.");
+    const existing = !response && await complaints.findOne({ _id: complaintId }, { projection: { _id: 1 } });
+    requireCondition(existing, 404, "Complaint not found.");
     throw new HttpError(409, "Choose a different status or enter a response.");
   }
   return { status };

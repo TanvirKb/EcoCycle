@@ -4,7 +4,8 @@ const dateFormat = new Intl.DateTimeFormat("en-GB", {
   timeZone, dateStyle: "medium", timeStyle: "short",
 });
 
-// Each pickup event defines the email subject and message for its recipient.
+// Member 3 (Module 2) - SendGrid emails and reminders
+// Set the email message for each pickup event.
 const templates = {
   requested: {
     label: "Confirmation", title: "Pickup request received",

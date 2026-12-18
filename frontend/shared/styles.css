@@ -528,6 +528,12 @@ svg { flex-shrink: 0; }
   gap: .8rem;
 }
 .program-card { align-content: start; }
+.campaign-image {
+  width: 100%;
+  max-height: 240px;
+  object-fit: cover;
+  border-radius: 12px;
+}
 .program-card .button { justify-self: start; }
 .rating { color: #835c12; font-weight: 620; }
 .points-pill {

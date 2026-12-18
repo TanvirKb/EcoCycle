@@ -7,7 +7,8 @@ import { timeZone } from "./shared/scheduling.js";
 
 const userProjection = { passwordHash: 0 };
 
-// Calculate missing historical balances in transaction order, then show the newest entry first.
+// Shared - Member 3 points history
+// Calculate old balances in order and show the newest transaction first.
 async function pointHistory(db, filter) {
   const entries = await db.collection("ledger").find(filter).sort({ createdAt: 1, _id: 1 }).toArray();
   const history = [];
@@ -19,7 +20,8 @@ async function pointHistory(db, filter) {
   return history.reverse();
 }
 
-// Combine the data each role needs across pickups, complaints, rewards, reviews, and reports.
+// Shared - Load dashboard data
+// Get the data needed for each user role.
 export async function dashboard(db, user) {
   const admin = user.role === "admin";
   const customer = user.role === "customer";
@@ -36,13 +38,15 @@ export async function dashboard(db, user) {
     admin || customer ? listComplaints(db, user) : [],
     admin ? db.collection("users").find({ role: { $ne: "admin" } }, { projection: userProjection }).sort({ createdAt: -1 }).toArray() : [],
     customer ? pointHistory(db, customerFilter) : [],
-    customer ? collectorDirectory(db) : collector ? collectorDirectory(db, user._id) : [],
+    customer || collector ? collectorDirectory(db, collector ? user._id : undefined) : [],
     customer ? null : report(db, user, new URLSearchParams()),
     customer ? db.collection("reviews").find(customerFilter, { projection: { _id: 1 } }).toArray() : [],
   ]);
+  const activeCategoryIds = new Set(categories.map(({ _id }) => _id));
+  const visibleCampaigns = customer ? campaigns.filter(({ categoryId }) => activeCategoryIds.has(categoryId)) : campaigns;
   return {
     user: publicUser(user), timeZone, pickups, categories,
-    campaigns: customer ? campaigns.filter((campaign) => categories.some(({ _id }) => _id === campaign.categoryId)) : campaigns,
+    campaigns: visibleCampaigns,
     rewards, complaints, users, ledger,
     collectors: customer ? collectors : [], summary, reviewed: reviewed.map(({ _id }) => _id),
     ...(collector && { collectorProfile: collectors[0] ?? null }),
