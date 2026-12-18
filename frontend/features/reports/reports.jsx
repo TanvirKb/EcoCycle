@@ -5,6 +5,7 @@ import { CalendarDays, CheckCircle2, PackageCheck, Star, Truck, UsersRound } fro
 import { ActionForm, api, Badge, displayDate, Empty, Field, localIso, Panel, Select } from "../../shared/ui.jsx";
 import { Metric, number } from "../../shared/metric.jsx";
 
+// Member 2 (Module 3) - Collector performance report
 function PerformanceRecords({ records, timeZone }) {
   return <Panel title="Performance records">
     {records.length ? <div className="report-table-scroll" role="region" aria-label="Performance records table" tabIndex={0}>
@@ -25,7 +26,8 @@ function PerformanceRecords({ records, timeZone }) {
   </Panel>;
 }
 
-// The date filter updates the existing admin analytics or collector performance report.
+// Shared by Members 2 and 4 - Report screen
+// Apply the dates to the selected report.
 export function Reports({ data }) {
   const [filteredReport, setFilteredReport] = useState(null);
   const [error, setError] = useState("");
@@ -49,7 +51,7 @@ export function Reports({ data }) {
         query.set("to", localIso(next.toISOString().slice(0, 10), data.timeZone));
       } else {
         if (from) query.set("from", localIso(from, data.timeZone));
-        // The API takes an exclusive end time, so send the start of the next day to include the chosen day.
+        // Use the next day as the end date to include the full selected day.
         if (to) {
           const end = new Date(`${to}T00:00:00Z`);
           end.setUTCDate(end.getUTCDate() + 1);
@@ -84,6 +86,7 @@ export function Reports({ data }) {
       {admin ? <Metric label="Customers with requests" value={customers} icon={UsersRound} />
         : <Metric label="Average customer rating" value={rating ? `${rating.average.toFixed(1)}/5` : "—"} icon={Star} />}
     </div>
+    {/* Member 2 (Module 3) - Collector performance report */}
     {!admin && <PerformanceRecords records={records} timeZone={data.timeZone} />}
     <Panel title="Collected waste by category">
       {waste.length ? <ul className="chart-list">{waste.map(({ _id, name, kilograms }) => <li key={_id}>
@@ -91,6 +94,7 @@ export function Reports({ data }) {
         <div className="bar-track"><span style={{ width: `${kilograms / maximum * 100}%` }} /></div>
       </li>)}</ul> : <Empty>No collected waste in this range.</Empty>}
     </Panel>
+    {/* Member 4 (Module 3) - Admin recycling reports */}
     {admin && <>
       <AnalyticsTable title="Customer participation" columns={["Customer", "Pickup requests", "Collected waste", "Points earned"]}
         rows={customerActivity.map(({ _id, name, requests, kilograms, points }) => ({
@@ -118,6 +122,7 @@ export function Reports({ data }) {
   </div>;
 }
 
+// Member 4 (Module 3) - Admin recycling reports
 function AnalyticsTable({ title, columns, rows }) {
   return <Panel title={title}>
     {rows.length ? <div className="analytics-table-scroll" tabIndex={0} role="region" aria-label={title}>

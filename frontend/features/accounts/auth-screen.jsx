@@ -4,7 +4,8 @@ import { useState } from "react";
 import { CalendarDays, Leaf, LoaderCircle, PackageCheck, Recycle, Truck } from "lucide-react";
 import { api, Brand, Field, Select } from "../../shared/ui.jsx";
 
-// Customers and collectors register here. All roles use the same sign-in form.
+// Shared - Registration and login
+// All users log in here. Customers and collectors can sign up too.
 export default function AuthScreen({ onAuth }) {
   const [mode, setMode] = useState("login");
   const [role, setRole] = useState("customer");

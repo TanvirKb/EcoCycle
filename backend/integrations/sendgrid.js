@@ -1,10 +1,11 @@
 import { jsonPost } from "./integration-http.js";
 
+// Member 3 (Module 2) - SendGrid emails and reminders
 export function emailConfigured() {
   return Boolean(process.env.SENDGRID_API_KEY && process.env.SENDGRID_FROM_EMAIL);
 }
 
-// Send one queued message. The outbox worker handles its status and any retries.
+// Send one queued email. The queue handles retries.
 export async function sendPickupEmail({ _id, to, subject, body, html }) {
   const content = [{ type: "text/plain", value: body }];
   if (html) content.push({ type: "text/html", value: html });

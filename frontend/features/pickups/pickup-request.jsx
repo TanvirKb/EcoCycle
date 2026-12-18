@@ -5,6 +5,7 @@ import { LocationPicker } from "../../shared/map.jsx";
 import { PickupPhoto, usePickupPhoto } from "./pickup-photo.jsx";
 import { ActionForm, DateSlot, displayDate, Empty, Field, localIso, Panel, Select } from "../../shared/ui.jsx";
 
+// Member 1 (Module 1) - Pickup requests
 export default function PickupRequest({ data, mutate, onCreated, initialCategory }) {
   const { campaigns = [], categories, user, timeZone } = data;
   const [location, setLocation] = useState(null);
@@ -26,7 +27,13 @@ export default function PickupRequest({ data, mutate, onCreated, initialCategory
     setLocation(null);
   }
 
-  // Validate the customer's choices and prepare a draft for review before sending it to the server.
+  function chooseSavedAddress(event) {
+    const index = event.target.value;
+    const selectedAddress = index ? user.savedAddresses[Number(index)].address : user.address;
+    changeAddress(selectedAddress);
+  }
+
+  // Check the pickup form and show a preview before submitting.
   function review(fields) {
     setRequestError("");
     if (!photo.readyForReview()) return;
@@ -77,7 +84,7 @@ export default function PickupRequest({ data, mutate, onCreated, initialCategory
       <Field label="Estimated quantity (kg)"><input name="estimate" type="number" min=".01" max="100000" step=".01" required /></Field>
       <DateSlot timeZone={timeZone} />
       {user.savedAddresses?.length > 0 && <Field label="Choose a saved address" full>
-        <Select defaultValue="" onChange={(event) => changeAddress(event.target.value ? user.savedAddresses[Number(event.target.value)].address : user.address)}>
+        <Select defaultValue="" onChange={chooseSavedAddress}>
           <option value="">Default pickup address</option>
           {user.savedAddresses.map(({ label }, index) => <option value={index} key={index}>{label}</option>)}
         </Select>

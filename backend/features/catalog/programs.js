@@ -7,19 +7,24 @@ const title = z.string().trim().min(2).max(80);
 const points = z.number().int().min(0).max(100000);
 export const rewardCost = points.min(1);
 const date = z.iso.datetime({ offset: true }).transform((value) => new Date(value));
+// Member 4 (Module 3) - Waste categories and point rules
 export const categorySchema = z.object({
   name: title, recyclable: z.boolean(), active: z.boolean(), pointsPerKg: points,
 });
 export const categoryUpdateSchema = z.union([categorySchema, z.strictObject({ active: z.boolean() })]);
+// Member 3 (Module 3) - Redeem rewards
 export const rewardSchema = z.object({
   title, description: notes, points: rewardCost, active: z.boolean(),
 });
 
+// Member 4 (Module 1) - Recycling campaigns
 export const campaignSchema = z.object({
   title, description: notes, categoryId: id, startsAt: date, endsAt: date, bonus: points,
+  imageId: id.nullish(),
 }).refine(({ startsAt, endsAt }) => startsAt < endsAt, "End must be after the start.");
 
-// Categories, campaigns, and rewards use the same admin save flow, with rules specific to each type.
+// Shared by Members 3 and 4 - Save catalog items
+// Use one save function for categories, campaigns and rewards.
 export async function saveProgram(db, user, type, data, programId = null) {
   requireRole(user, "admin");
   const collection = db.collection(type);
@@ -29,6 +34,10 @@ export async function saveProgram(db, user, type, data, programId = null) {
   if (type === "campaigns") {
     const category = await db.collection("categories").findOne({ _id: data.categoryId }, { projection: { name: 1 } });
     requireCondition(category, 400, "Choose an existing waste category.");
+    if (data.imageId) {
+      const image = await db.collection("campaignImages").findOne({ _id: data.imageId }, { projection: { _id: 1 } });
+      requireCondition(image, 400, "Choose an existing campaign image.");
+    }
     data = { ...data, categoryName: category.name };
   }
   const updatedAt = new Date();

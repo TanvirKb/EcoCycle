@@ -2,11 +2,12 @@ import { createHash, randomUUID } from "node:crypto";
 import { pickupEmail } from "./email-templates.js";
 import { emailConfigured, sendPickupEmail } from "../../integrations/index.js";
 
+// Member 3 (Module 2) - SendGrid emails and reminders
 const customerEvents = ["requested", "accepted", "rescheduled", "cancelled", "completed"];
 const collectorEvents = ["assigned", "rescheduled", "cancelled"];
 const cancelReminderEvents = ["rescheduled", "cancelled", "collected", "completed"];
 
-// Queue pickup updates and reminders inside the same transaction as the pickup change.
+// Queue the emails while saving the pickup change.
 export async function queuePickupEmails(db, pickup, event, version, session) {
   const emails = [];
   if (pickup.customerEmail && customerEvents.includes(event)) emails.push({ to: pickup.customerEmail, event, recipient: "customer" });
@@ -26,7 +27,7 @@ export async function queuePickupEmails(db, pickup, event, version, session) {
   }
   if (!emails.length) return;
   await outbox.bulkWrite(emails.map(({ to, event, recipient, dueAt = new Date() }) => {
-    // Each event and recipient has one outbox entry per pickup history version.
+    // Use a unique ID so the same event cannot queue the same email twice.
     const recipientKey = createHash("sha256").update(to.toLowerCase()).digest("hex");
     const _id = `${pickup._id}:${version}:${event}:${recipientKey}`;
     return { updateOne: {
@@ -81,7 +82,7 @@ export async function dispatchEmails(db, maxJobs = 5, { pickupId } = {}) {
   if (!emailConfigured()) return { sent: 0, configured: false };
   const outbox = db.collection("outbox");
   const now = new Date();
-  // An expired worker may already have submitted the message to SendGrid.
+  // An expired job may have already been sent to SendGrid.
   const expired = await outbox.updateMany({ state: "sending", leaseUntil: { $lte: now } },
     { $set: { state: "uncertain", failure: "expired lease" } });
   if (expired.modifiedCount) console.warn("EcoCycle email delivery uncertain", { count: expired.modifiedCount, reason: "expired lease" });
@@ -94,7 +95,7 @@ export async function dispatchEmails(db, maxJobs = 5, { pickupId } = {}) {
       $set: { state: "sending", lease, leaseUntil: new Date(Date.now() + 90000) },
     }, { sort, returnDocument: "after" });
     if (!job) break;
-    // The lease lets this worker update only the job it claimed.
+    // Update only the job claimed by this worker.
     const claim = { _id: job._id, state: "sending", lease };
     if (job.event === "reminder") {
       const scheduledAt = { $gt: new Date() };

@@ -41,7 +41,8 @@ export function locate() {
   });
 }
 
-// The booking form selects the pickup point here. Collector route planning uses the same map with a separate start marker.
+// Shared by Members 1 and 2 - Leaflet map
+// Use the same map for pickup locations and collector routes.
 export function PickupMap({ point, onSelect, routePath, origin, onSelectOrigin }) {
   const container = useRef(null);
   const [layers, setLayers] = useState(null);
@@ -52,7 +53,7 @@ export function PickupMap({ point, onSelect, routePath, origin, onSelectOrigin }
     let map;
     let observer;
     async function setup() {
-      // Load Leaflet after the component mounts because it needs the browser DOM.
+      // Load Leaflet after the map element is ready.
       const { map: createMap, tileLayer, circleMarker, marker: createMarker, icon, polyline } = await import("leaflet");
       if (cancelled) return;
       const element = container.current;
@@ -151,13 +152,14 @@ export function PickupMap({ point, onSelect, routePath, origin, onSelectOrigin }
   </div>;
 }
 
-// Collect a point and address, then pass the confirmed location back to the booking form.
+// Member 1 (Module 2) - Pickup location using Leaflet
+// Send the chosen coordinates and address back to the pickup form.
 export function LocationPicker({ address, onAddressChange, confirmed, onConfirm }) {
   const [point, setPoint] = useState({ lat: "", lng: "" });
   const [error, setError] = useState("");
   const [locating, setLocating] = useState(false);
   const [lookup, setLookup] = useState(null);
-  // Change the revision when the point moves so a late location or address response cannot overwrite the current selection.
+  // Ignore old location results if the user has already moved the pin.
   const revision = useRef(0);
   const coordinates = { lat: Number(point.lat), lng: Number(point.lng) };
   const hasCoordinates = point.lat !== "" && point.lng !== "";

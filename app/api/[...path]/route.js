@@ -1,6 +1,6 @@
 import { handle } from "../../../backend/api.js";
 
-// This catch-all route forwards every supported API method to the shared backend handler.
+// Send GET, POST and PATCH requests to the backend.
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 

@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { Badge, Empty, Panel } from "../../shared/ui.jsx";
 
-// Administrators use this screen to review collector applications and see registered accounts.
+// Shared - Admin account management
+// List registered users and let admins approve or reject collectors.
 export function Accounts({ data, mutate }) {
   const [busy, setBusy] = useState("");
   async function verify(id, status) {

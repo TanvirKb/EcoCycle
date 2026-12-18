@@ -2,6 +2,7 @@ import { z } from "zod";
 import { requireCondition, requireRole } from "../../shared/http.js";
 import { pickupTimeFormatter } from "../../shared/scheduling.js";
 
+// Member 2 (Module 1) - Availability and job acceptance
 const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const time = z.string().regex(/^(?:[01]\d|2[0-3]):(?:00|30)$/);
 
@@ -11,7 +12,7 @@ export const availabilitySchema = z.object({
   }).refine(({ start, end }) => start < end, "End time must be after start time.")).max(28),
 });
 
-// Check the pickup's local weekday and time against the collector's weekly windows.
+// Check if the collector is available at the pickup's local time.
 export function isAvailable(availability, date) {
   const { weekday, hour, minute } = Object.fromEntries(pickupTimeFormatter.formatToParts(date).map(({ type, value }) => [type, value]));
   const local = `${hour}:${minute}`;
@@ -20,9 +21,10 @@ export function isAvailable(availability, date) {
   ));
 }
 
+// Shared - Collector approval
 export const verifySchema = z.object({ status: z.enum(["active", "rejected"]) });
 
-// An administrator can approve or reject a collector application while it is pending.
+// Only admins can approve or reject pending applications.
 export async function verifyCollector(db, user, collectorId, status) {
   requireRole(user, "admin");
   const { matchedCount } = await db.collection("users").updateOne({

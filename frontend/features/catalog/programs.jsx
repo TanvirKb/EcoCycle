@@ -2,21 +2,25 @@
 
 import { useState } from "react";
 import { ActionForm, Badge, displayDate, Empty, Field, localInput, localIso, Panel, Select } from "../../shared/ui.jsx";
+import { CampaignImage, CampaignImagePicker } from "./campaign-images.jsx";
 
+// Shared by Members 3 and 4 - Admin catalog editor
 const schemas = {
   categories: { singular: "category", title: "Waste categories", description: "Manage recyclability and points per kilogram. Inactive categories are hidden from new pickup requests." },
   rewards: { singular: "reward", title: "Rewards", description: "Set up benefits customers can redeem with their points." },
   campaigns: { singular: "campaign", title: "Recycling campaigns", description: "Offer bonus points when customers request eligible pickups during a campaign." },
 };
 
-// The admin editor shares basic fields across categories, campaigns, and rewards, then builds the payload for the selected program.
+// Reuse the form for categories, campaigns and rewards.
 function ProgramEditor({ type, item, data, onSave }) {
   const { timeZone, categories } = data;
   const isCategory = type === "categories";
   const isCampaign = type === "campaigns";
   const [recyclable, setRecyclable] = useState(item?.recyclable ?? true);
   const [pointsPerKg, setPointsPerKg] = useState(item?.pointsPerKg ?? 0);
+  const [imageBusy, setImageBusy] = useState(isCampaign);
 
+  // Shared - Prepare the form data
   function save(form) {
     const name = form.get("name");
     const points = Number(form.get("points"));
@@ -28,6 +32,7 @@ function ProgramEditor({ type, item, data, onSave }) {
     if (isCampaign) {
       return onSave({
         title: name, description, categoryId: form.get("categoryId"), bonus: points,
+        imageId: form.get("imageId") || null,
         startsAt: localIso(form.get("start"), timeZone),
         endsAt: localIso(form.get("end"), timeZone),
       });
@@ -35,7 +40,7 @@ function ProgramEditor({ type, item, data, onSave }) {
     return onSave({ title: name, description, points, active });
   }
 
-  return <ActionForm label={item ? "Save changes" : `Create ${schemas[type].singular}`} onSubmit={save}>
+  return <ActionForm label={item ? "Save changes" : `Create ${schemas[type].singular}`} onSubmit={save} disabled={imageBusy}>
     <Field label={isCategory ? "Category name" : "Title"} full><input name="name" required minLength={2} maxLength={80} defaultValue={item?.name || item?.title} /></Field>
     {!isCategory && <Field label="Description" full><textarea name="description" rows="2" maxLength={1000} defaultValue={item?.description} /></Field>}
     {isCategory ? <Field label="Points per kg" hint={recyclable ? "New requests keep this rate for the selected category." : "Non-recyclable categories earn 0 points."}>
@@ -50,6 +55,7 @@ function ProgramEditor({ type, item, data, onSave }) {
       </Select></Field>
       <Field label="Starts" hint={timeZone}><input type="datetime-local" name="start" defaultValue={item ? localInput(item.startsAt, timeZone) : ""} required /></Field>
       <Field label="Ends" hint={timeZone}><input type="datetime-local" name="end" defaultValue={item ? localInput(item.endsAt, timeZone) : ""} required /></Field>
+      <CampaignImagePicker initialImageId={item?.imageId} busy={imageBusy} setBusy={setImageBusy} />
     </> : <div className="row">
       <label className="checkbox"><input type="checkbox" name="active" defaultChecked={item?.active ?? true} /> Active</label>
       {isCategory && <label className="checkbox">
@@ -69,6 +75,7 @@ export function ProgramManager({ type, data, mutate }) {
     const result = await mutate(item ? `${type}/${item._id}` : type, item ? "PATCH" : "POST", values, "Changes saved.");
     if (result) setEditing(null);
   }
+  // Member 4 (Module 3) - Waste categories and point rules
   async function changeCategoryStatus(category) {
     const active = !category.active;
     setChangingStatus(true);
@@ -85,7 +92,9 @@ export function ProgramManager({ type, data, mutate }) {
       <ProgramEditor key={editing} type={type} item={item} data={data} onSave={save} />
     </div>}
     {data[type].length ? <ul className="data-list">{data[type].map((entry) => <li key={entry._id} className="row between">
-      <div><strong>{entry.name || entry.title}</strong><p className="muted">
+      <div>{type === "campaigns" && entry.imageId && <div style={{ maxWidth: 180 }}>
+        <CampaignImage imageId={entry.imageId} title={entry.title} />
+      </div>}<strong>{entry.name || entry.title}</strong><p className="muted">
         {type === "categories" && (entry.recyclable ? `${entry.pointsPerKg} points per kg` : "Non-recyclable")}
         {type === "rewards" && `${entry.points} points · ${entry.description}`}
         {type === "campaigns" && `${entry.categoryName} · ${entry.bonus} bonus points · ${displayDate(entry.startsAt, data.timeZone)} to ${displayDate(entry.endsAt, data.timeZone)}`}
@@ -100,6 +109,7 @@ export function ProgramManager({ type, data, mutate }) {
   </Panel>;
 }
 
+// Member 4 (Module 1) - Recycling campaigns
 function campaignStatus(campaign, categories, now) {
   if (Date.parse(campaign.endsAt) <= now) return "ended";
   if (Date.parse(campaign.startsAt) > now) return "scheduled";

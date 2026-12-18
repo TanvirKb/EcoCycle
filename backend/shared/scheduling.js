@@ -1,12 +1,12 @@
 import { z } from "zod";
 
-// Booking, collector availability, and reports share the same time zone.
+// Use the same time zone for pickups, availability and reports.
 export const timeZone = process.env.APP_TIME_ZONE || "Asia/Dhaka";
 export const pickupTimeFormatter = new Intl.DateTimeFormat("en-GB", {
   timeZone, weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
 });
 
-// Booking and rescheduling accept future times on the hour or half-hour.
+// Allow future pickup times in 30-minute slots.
 export const slotSchema = z.iso.datetime({ offset: true }).transform((value) => new Date(value))
   .refine((value) => value.getTime() > Date.now(), "Choose a future pickup time.")
   .refine((value) => {

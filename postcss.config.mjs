@@ -1,2 +1,2 @@
-// Tailwind generates the utility styles imported by the shared stylesheet.
+// Load Tailwind CSS for the shared styles.
 export default { plugins: { "@tailwindcss/postcss": {} } };

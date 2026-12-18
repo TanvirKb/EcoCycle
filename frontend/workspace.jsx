@@ -20,7 +20,8 @@ import Profile from "./features/accounts/profile.jsx";
 import { Availability } from "./features/collectors/availability.jsx";
 import { api, Brand } from "./shared/ui.jsx";
 
-// Role menus link to screens hosted in the shared workspace.
+// Shared - Menus for the three roles
+// Open the page selected from the menu.
 const routes = {
   home: ["Overview", LayoutDashboard],
   pickups: ["Pickups", Truck],
@@ -53,7 +54,7 @@ export default function Workspace() {
   const [notice, setNotice] = useState(null);
   const [logoutBusy, setLogoutBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  // Request versions keep an older response from replacing newer dashboard data.
+  // Stop an old request from replacing newer data.
   const requestVersion = useRef(0);
   const foregroundRefreshes = useRef(0);
   const userId = user?._id;
@@ -105,7 +106,8 @@ export default function Workspace() {
     let active = true;
     let pending = false;
 
-    // Refresh only the open pickup or complaint list while the customer or admin is viewing it.
+    // Member 1 (Module 3) - Refresh pickup and complaint status
+    // Refresh the pickup or complaint list while it is open.
     async function refreshTrackedRecords() {
       if (pending || foregroundRefreshes.current || document.visibilityState !== "visible") return;
       const version = requestVersion.current;
@@ -118,7 +120,7 @@ export default function Workspace() {
           return { ...current, [trackedField]: result[trackedField] };
         });
       } catch {
-        // Keep the last successful tracking view during a background failure.
+        // Keep showing the last saved data if refresh fails.
       } finally {
         pending = false;
       }
@@ -168,7 +170,7 @@ export default function Workspace() {
     }
   }
 
-  // Feature forms use one save function. A successful write refreshes the dashboard.
+  // Save the changes and refresh the dashboard.
   async function mutate(path, method, body, message) {
     setNotice(null);
     let result;

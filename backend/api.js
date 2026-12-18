@@ -7,13 +7,15 @@ import {
 import { dashboard } from "./dashboard.js";
 import { database, databaseErrorMessage } from "../database/mongo.js";
 import { HttpError, readBody, requireCondition, requireRole } from "./shared/http.js";
+import { imageSchema } from "./shared/images.js";
 import { emailConfigured, identifyWaste, reversePickupAddress } from "./integrations/index.js";
 import { dispatchEmails, validCronAuthorization } from "./features/notifications/notifications.js";
 import {
-  actionSchema, createPickup, getPickupImage, getPickupRoute, imageSchema,
+  actionSchema, createPickup, getPickupImage, getPickupRoute,
   pickupSchema, routeSchema, updatePickup,
 } from "./features/pickups/pickups.js";
 import { campaignSchema, categorySchema, categoryUpdateSchema, rewardSchema, saveProgram } from "./features/catalog/programs.js";
+import { getCampaignImage, listCampaignImages, uploadCampaignImage } from "./features/catalog/campaign-images.js";
 import { complaintResponseSchema, complaintSchema, createComplaint, listComplaints, respondToComplaint } from "./features/complaints/complaints.js";
 import { createReview, reviewSchema } from "./features/reviews/reviews.js";
 import { redeemReward, redemptionSchema } from "./features/rewards/redemption.js";
@@ -38,18 +40,20 @@ function sameOrigin(request) {
   requireCondition(host === request.headers.get("host") || host === request.nextUrl.host, 403, "Cross-site requests are unavailable.");
 }
 
-// Check the origin and session here before handing the request to a feature.
+// Check the request origin and session before calling a feature.
 export async function handle(request, context) {
   try {
     const { path } = await context.params;
     const [section, item, subroute] = path;
     const method = request.method;
     if (method !== "GET") sameOrigin(request);
+    // Member 3 (Module 2) - SendGrid emails and reminders
     if (section === "cron" && item === "emails" && path.length === 2 && ["GET", "POST"].includes(method)) {
       requireCondition(validCronAuthorization(request.headers.get("authorization")), 401, "Invalid scheduler credentials.");
       const { db } = await database();
       return json(await dispatchEmails(db));
     }
+    // Shared - Login, registration and logout
     const token = request.cookies.get(sessionCookie)?.value;
     if (method === "GET" && section === "session" && path.length === 1 && !token) return json({ user: null });
     const connection = await database();
@@ -77,6 +81,8 @@ export async function handle(request, context) {
     let response;
     if (path.length === 1) {
       response = await handleTopLevelRequest(request, connection, user, section);
+    } else if (path.length === 2 && section === "campaign-images" && method === "GET") {
+      response = await getCampaignImage(db, user, checkedId(item));
     } else if (path.length === 2 && method === "PATCH") {
       response = await updateResource(request, connection, user, section, item);
     } else if (path.length === 3) {
@@ -98,19 +104,26 @@ export async function handle(request, context) {
   }
 }
 
-// Routes with one path segment serve dashboard data and create feature records.
+// Handle the main API routes.
 async function handleTopLevelRequest(request, connection, user, section) {
   const { db } = connection;
   const { method } = request;
+  // Shared - Dashboard data
   if (section === "dashboard" && method === "GET") return json(await dashboard(db, user));
+  // Member 4 (Module 1) - Campaign image library
+  if (section === "campaign-images" && method === "GET") return json(await listCampaignImages(db, user));
+  // Member 1 (Module 3) - Complaints
   if (section === "complaints" && method === "GET") return json({ complaints: await listComplaints(db, user) });
+  // Shared by Members 2 and 4 - Reports
   if (section === "report" && method === "GET") return json(await report(db, user, request.nextUrl.searchParams));
+  // Shared - Profile management
   if (section === "profile" && method === "PATCH") {
     requireRole(user, "customer", "collector");
     const data = await readBody(request, profileSchema[user.role]);
     await db.collection("users").updateOne({ _id: user._id }, { $set: data });
     return json({ ok: true });
   }
+  // Member 2 (Module 1) - Availability and job acceptance
   if (section === "availability" && method === "PATCH") {
     requireRole(user, "collector");
     const data = await readBody(request, availabilitySchema);
@@ -119,50 +132,64 @@ async function handleTopLevelRequest(request, connection, user, section) {
   }
   if (method !== "POST") return;
 
+  if (section === "campaign-images") {
+    requireRole(user, "admin");
+    const data = await readBody(request, z.object({ name: z.string().trim().min(1).max(120), image: imageSchema }));
+    return json(await uploadCampaignImage(db, user, data), 201);
+  }
+  // Member 1 (Module 2) - Pickup location using Leaflet
   if (section === "pickup-address") {
     requireRole(user, "customer");
     const point = await readBody(request, coordinates);
     return json(await reversePickupAddress(point));
   }
+  // Member 1 (Module 1) - Pickup requests
   if (section === "pickups") {
     const data = await readBody(request, pickupSchema);
     const result = await createPickup(connection, user, data);
     scheduleEmailDelivery(db, result._id);
     return json(result, 201);
   }
+  // Member 1 (Module 3) - Complaints
   if (section === "complaints") {
     const data = await readBody(request, complaintSchema);
     return json(await createComplaint(db, user, data), 201);
   }
+  // Member 3 (Module 3) - Reviews and ratings
   if (section === "reviews") {
     const data = await readBody(request, reviewSchema);
     return json(await createReview(db, user, data), 201);
   }
+  // Member 4 (Module 2) - Gemini waste image scan
   if (section === "waste-suggestion" || section === "vision") {
     requireRole(user, "customer");
     const { image } = await readBody(request, z.object({ image: imageSchema }));
     const categories = await db.collection("categories").find({ active: true }, { projection: { name: 1 } }).toArray();
     return json(await identifyWaste(image, categories));
   }
+  // Shared by Members 3 and 4 - Add catalog items
   if (Object.hasOwn(programSchemas, section)) {
     const data = await readBody(request, programSchemas[section]);
     return json(await saveProgram(db, user, section, data), 201);
   }
 }
 
-// PATCH routes work on an existing record identified by its UUID.
+// Handle updates using the record ID.
 async function updateResource(request, connection, user, section, item) {
   const { db } = connection;
   const itemId = checkedId(item);
+  // Shared by Members 1, 2 and 3 - Update pickup
   if (section === "pickups") {
     const result = await updatePickup(connection, user, itemId, await readBody(request, actionSchema));
     scheduleEmailDelivery(db, itemId);
     return json(result);
   }
+  // Shared - Collector approval
   if (section === "collectors") {
     const { status } = await readBody(request, verifySchema);
     return json(await verifyCollector(db, user, itemId, status));
   }
+  // Member 1 (Module 3) - Complaints
   if (section === "complaints") {
     return json(await respondToComplaint(db, user, itemId, await readBody(request, complaintResponseSchema)));
   }
@@ -172,23 +199,25 @@ async function updateResource(request, connection, user, section, item) {
   }
 }
 
-// Nested routes handle actions on an existing pickup or reward.
+// Handle actions such as routes, photos and reward redemption.
 async function handleResourceAction(request, connection, user, section, item, subroute) {
   const { db } = connection;
   const { method } = request;
   if (section === "pickups") {
     if (subroute === "image" && method === "GET") return await getPickupImage(db, user, checkedId(item));
+    // Member 2 (Module 2) - Collector routes using OpenRouteService
     if (subroute === "route" && method === "POST") {
       const { origin } = await readBody(request, routeSchema);
       return json(await getPickupRoute(db, user, checkedId(item), origin));
     }
   }
+  // Member 3 (Module 3) - Redeem rewards
   if (section === "rewards" && subroute === "redeem" && method === "POST") {
     return json(await redeemReward(connection, user, checkedId(item), await readBody(request, redemptionSchema)));
   }
 }
 
-// Pickup writes queue emails in MongoDB. This starts delivery after the response.
+// Start sending queued emails after the response.
 function scheduleEmailDelivery(db, pickupId) {
   if (emailConfigured()) {
     after(() => dispatchEmails(db, 3, { pickupId }).catch(() => console.error("EcoCycle email dispatch failed")));

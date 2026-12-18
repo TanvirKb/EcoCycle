@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { ActionForm, Badge, displayDate, Empty, Field, Panel, Select } from "../../shared/ui.jsx";
 
+// Member 1 (Module 3) - Complaints
 const complaintTypes = {
   "Missed collection": "Missed Collection",
   "Incorrect record": "Incorrect Records",
@@ -15,7 +16,7 @@ const complaintStatuses = {
   resolved: "Resolved",
 };
 
-// Customers submit pickup issues here and admins update their status and replies.
+// Customers send complaints and admins reply or change the status.
 export function Complaints({ data, mutate }) {
   const { user, timeZone, complaints, pickups } = data;
   const [reply, setReply] = useState(null);

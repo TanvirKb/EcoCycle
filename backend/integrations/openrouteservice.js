@@ -4,7 +4,7 @@ import { coordinates } from "../shared/scheduling.js";
 
 const routeService = "OpenRouteService";
 const apiHost = "https://api.heigit.org";
-// OpenRouteService expects longitude first. Leaflet uses latitude first.
+// ORS takes longitude first. Leaflet takes latitude first.
 const toCoordinates = ({ lat, lng }) => [lng, lat];
 const noRoute = "No driving route was found. Try another starting point near a road.";
 
@@ -22,7 +22,8 @@ function isNonnegativeNumber(value) {
   return Number.isFinite(value) && value >= 0;
 }
 
-// Convert the point selected on the booking map into a suggested street address.
+// Member 1 (Module 2) - Pickup location using Leaflet
+// Get an address from the selected map coordinates.
 export async function reversePickupAddress({ lat, lng }) {
   const key = process.env.OPENROUTESERVICE_API_KEY;
   requireCondition(key, 503, "Address lookup is unavailable.");
@@ -36,6 +37,7 @@ export async function reversePickupAddress({ lat, lng }) {
   return { address: address.length >= 5 && address.length <= 240 ? address : null };
 }
 
+// Member 2 (Module 2) - Collector routes using OpenRouteService
 async function geocode(address, destination, key) {
   const query = new URLSearchParams({
     api_key: key, text: address, size: "1",

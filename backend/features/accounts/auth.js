@@ -6,8 +6,9 @@ import { requireCondition } from "../../shared/http.js";
 const deriveKey = promisify(scrypt);
 const lifetimeSeconds = 60 * 60 * 24 * 7;
 const digest = (token) => createHash("sha256").update(token).digest("hex");
-// Run the same password derivation when an email has no account.
+// Run the password check even if the email is not registered.
 const missingPasswordHash = `${"0".repeat(32)}:${"0".repeat(128)}`;
+// Shared - Authentication and profile
 export const sessionCookie = "ecocycle_session";
 export const cookieOptions = {
   httpOnly: true,
@@ -58,10 +59,10 @@ export function publicUser(user) {
   return profile;
 }
 
-export async function register(db, { password: value, ...data }) {
+export async function register(db, { password, ...data }) {
   const { role } = data;
   const user = {
-    _id: randomUUID(), ...data, passwordHash: await hashPassword(value),
+    _id: randomUUID(), ...data, passwordHash: await hashPassword(password),
     status: role === "collector" ? "pending" : "active",
     createdAt: new Date(),
     ...(role === "customer" ? { points: 0 } : { availability: [] }),
@@ -70,14 +71,14 @@ export async function register(db, { password: value, ...data }) {
   return user;
 }
 
-export async function login(db, { email: address, password: value }) {
-  const user = await db.collection("users").findOne({ email: address });
-  const valid = await verifyPassword(value, user?.passwordHash);
+export async function login(db, { email, password }) {
+  const user = await db.collection("users").findOne({ email });
+  const valid = await verifyPassword(password, user?.passwordHash);
   requireCondition(valid, 401, "Email or password is incorrect.");
   return user;
 }
 
-// Return the session token for the cookie and store its digest and expiry in MongoDB.
+// Send the token to the cookie and save its hash and expiry in MongoDB.
 export async function issueSession(db, user) {
   const token = randomBytes(32).toString("hex");
   const expiresAt = new Date(Date.now() + lifetimeSeconds * 1000);

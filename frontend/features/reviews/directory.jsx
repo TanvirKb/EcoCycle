@@ -3,7 +3,8 @@
 import { Star, UsersRound } from "lucide-react";
 import { displayDate, Empty, Panel } from "../../shared/ui.jsx";
 
-// The directory and collector profile display the same rating summary and recent reviews.
+// Member 3 (Module 3) - Reviews and ratings
+// Show the same reviews and rating in the directory and profile.
 export function CollectorFeedback({ collector, timeZone }) {
   const { rating, reviews } = collector;
   return <>

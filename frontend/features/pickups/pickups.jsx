@@ -6,24 +6,36 @@ import { PickupMap } from "../../shared/map.jsx";
 import RoutePlanner from "../collectors/route-planner.jsx";
 import { ActionForm, Badge, DateSlot, displayDate, Empty, Field, localIso, Panel, Select } from "../../shared/ui.jsx";
 
+// Shared - Pickup status rules
 const pendingStates = ["pending", "assigned", "accepted"];
 const collectorRouteStates = ["accepted", "on the way", "collected"];
 
-// Collectors record actual weights per category and can add collection notes.
+// Member 2 (Module 3) - Collected waste records
+// Enter the actual waste weight and collection notes.
 function CollectionForm({ pickup, categories, submit }) {
   const [rows, setRows] = useState([{ key: 0, categoryId: pickup.categoryId, quantity: "" }]);
   const nextKey = useRef(1);
+
   function update(key, field, value) {
-    setRows(rows.map((row) => row.key === key ? { ...row, [field]: value } : row));
+    setRows((current) => current.map((row) => row.key === key ? { ...row, [field]: value } : row));
   }
 
   function addCategory() {
-    setRows([...rows, { key: nextKey.current++, categoryId: "", quantity: "" }]);
+    const key = nextKey.current++;
+    setRows((current) => [...current, { key, categoryId: "", quantity: "" }]);
   }
+
+  function removeCategory(key) {
+    setRows((current) => current.filter((row) => row.key !== key));
+  }
+
+  function saveCollection(form) {
+    const quantities = rows.map(({ categoryId, quantity }) => ({ categoryId, quantity: Number(quantity) }));
+    return submit("collect", { quantities, notes: form.get("notes") });
+  }
+
   const selectedCategories = new Set(rows.map(({ categoryId }) => categoryId));
-  return <ActionForm label="Save collected waste" onSubmit={(form) => submit("collect", {
-    quantities: rows.map(({ categoryId, quantity }) => ({ categoryId, quantity: Number(quantity) })), notes: form.get("notes"),
-  })}>
+  return <ActionForm label="Save collected waste" onSubmit={saveCollection}>
     {rows.map(({ key, categoryId, quantity }) => <div className="row full repeat-row" key={key}>
       <Field label="Collected category"><Select value={categoryId} onChange={(event) => update(key, "categoryId", event.target.value)} required>
         <option value="" disabled>Select a category</option>
@@ -31,7 +43,7 @@ function CollectionForm({ pickup, categories, submit }) {
           disabled={_id !== categoryId && selectedCategories.has(_id)}>{name}{active === false ? " (inactive)" : ""}</option>)}
       </Select></Field>
       <Field label="Actual kg"><input value={quantity} onChange={(event) => update(key, "quantity", event.target.value)} type="number" min=".01" max="100000" step=".01" required /></Field>
-      {rows.length > 1 && <button type="button" className="button small icon" aria-label="Remove quantity" onClick={() => setRows(rows.filter((row) => row.key !== key))}><Trash2 size={17} /></button>}
+      {rows.length > 1 && <button type="button" className="button small icon" aria-label="Remove quantity" onClick={() => removeCategory(key)}><Trash2 size={17} /></button>}
     </div>)}
     {rows.length < Math.min(categories.length, 30) && <div className="full">
       <button className="button small" type="button" onClick={addCategory}><Plus size={16} /> Add category</button>
@@ -40,7 +52,8 @@ function CollectionForm({ pickup, categories, submit }) {
   </ActionForm>;
 }
 
-// This card brings together pickup tracking, assignment, collector routes, collection records, and reviews.
+// Shared - Pickup card
+// Show the pickup details and the actions available for its current status.
 function PickupCard({ pickup, data, mutate }) {
   const { user, timeZone, categories, users, reviewed } = data;
   const { role } = user;
@@ -49,6 +62,12 @@ function PickupCard({ pickup, data, mutate }) {
   const [editor, setEditor] = useState("");
   const collectors = users.filter((item) => item.role === "collector" && item.status === "active");
   const pickupPath = `pickups/${pickup._id}`;
+
+  function openEditor(name) {
+    setExpanded(true);
+    setEditor(name);
+  }
+
   async function submit(action, values = {}) {
     setBusy(true);
     try {
@@ -79,21 +98,27 @@ function PickupCard({ pickup, data, mutate }) {
     {pickup.collectorName && <p className="muted">Collector · {pickup.collectorName}</p>}
     <div className="row actions">
       <button type="button" aria-expanded={expanded} className="button small" onClick={() => setExpanded(!expanded)}>{expanded ? "Hide details" : "View details"}</button>
+      {/* Member 2 (Module 2) - Collector routes using OpenRouteService */}
       {canRoute && !expanded && <button type="button" className="button small" onClick={() => setExpanded(true)}><Navigation size={16} /> Driving route</button>}
-      {role === "admin" && pickup.status === "pending" && <button type="button" className="button small primary" onClick={() => { setExpanded(true); setEditor("assign"); }}>Assign collector</button>}
+      {/* Member 2 (Module 1) - Availability and job acceptance */}
+      {role === "admin" && pickup.status === "pending" && <button type="button" className="button small primary" onClick={() => openEditor("assign")}>Assign collector</button>}
       {isCollector && pickup.status === "assigned" && <>
         <button type="button" className="button small primary" disabled={busy} onClick={() => submit("accept")}>Accept pickup</button>
         <button type="button" className="button small" disabled={busy} onClick={() => submit("reject")}>Decline</button>
       </>}
+      {/* Member 1 (Module 3) - Pickup tracking and status */}
       {isCollector && pickup.status === "accepted" && <button type="button" className="button small primary" disabled={busy} onClick={() => submit("depart")}>Mark on the way</button>}
-      {isCollector && pickup.status === "on the way" && <button type="button" className="button small primary" onClick={() => { setExpanded(true); setEditor("collect"); }}>Record collection</button>}
+      {/* Member 2 (Module 3) - Collected waste records */}
+      {isCollector && pickup.status === "on the way" && <button type="button" className="button small primary" onClick={() => openEditor("collect")}>Record collection</button>}
+      {/* Member 1 (Module 3) - Complete, reschedule or cancel pickup */}
       {isCollector && pickup.status === "collected" && <button type="button" className="button small primary" disabled={busy} onClick={() => submit("complete")}>Complete pickup</button>}
-      {canChange && (role !== "collector" || isCollector) && <button type="button" className="button small" onClick={() => { setExpanded(true); setEditor("reschedule"); }}>Reschedule</button>}
-      {canCancel && (role !== "collector" || isCollector) && <button type="button" className="button small danger" onClick={() => { setExpanded(true); setEditor("cancel"); }}>Cancel pickup</button>}
+      {canChange && (role !== "collector" || isCollector) && <button type="button" className="button small" onClick={() => openEditor("reschedule")}>Reschedule</button>}
+      {canCancel && (role !== "collector" || isCollector) && <button type="button" className="button small danger" onClick={() => openEditor("cancel")}>Cancel pickup</button>}
+      {/* Member 3 (Module 3) - Reviews and ratings */}
       {role === "customer" && pickup.status === "completed" && pickup.collectorId &&
         (reviewed.includes(pickup._id)
           ? <span className="muted">Review submitted</span>
-          : <button type="button" className="button small" onClick={() => { setExpanded(true); setEditor("review"); }}>Review collector</button>)}
+          : <button type="button" className="button small" onClick={() => openEditor("review")}>Review collector</button>)}
     </div>
     {expanded && <div className="stack">
       {editor && <div className="card-subsection">
@@ -109,6 +134,7 @@ function PickupCard({ pickup, data, mutate }) {
           <button type="button" className="button small" onClick={() => setEditor("")}>Keep pickup</button>
         </div>}
         {editor === "collect" && <CollectionForm pickup={pickup} categories={categories} submit={submit} />}
+        {/* Member 3 (Module 3) - Reviews and ratings */}
         {editor === "review" && <ActionForm label="Post review" onSubmit={async (form) => {
           const result = await mutate("reviews", "POST", {
             pickupId: pickup._id, rating: Number(form.get("rating")), comment: form.get("comment"),
@@ -126,15 +152,19 @@ function PickupCard({ pickup, data, mutate }) {
         </div>}
       {pickup.description && <p>{pickup.description}</p>}
       {pickup.hasImage && <a href={`/api/${pickupPath}/image`} target="_blank" rel="noreferrer">View waste photo</a>}
+      {/* Member 2 (Module 3) - Collected waste records */}
       {pickup.collection && <div className="card-subsection">
         <h4>Collected waste</h4>
         {pickup.collection.recordedAt && <p className="muted">Recorded {displayDate(pickup.collection.recordedAt, timeZone)}</p>}
         <ul className="plain-list">{pickup.collection.entries.map(({ categoryId, name, quantity }) =>
           <li key={categoryId}>{name} · {quantity} kg</li>)}</ul>
         {pickup.collection.notes && <p>{pickup.collection.notes}</p>}
+        {/* Member 3 (Module 1) - Earn recycling points */}
         {pickup.earnedPoints > 0 && <p>{pickup.earnedPoints} reward points earned</p>}
       </div>}
+      {/* Member 4 (Module 1) - Recycling campaigns */}
       {pickup.campaigns.length > 0 && <p>Campaigns · {pickup.campaigns.map(({ title }) => title).join(", ")}</p>}
+      {/* Member 1 (Module 3) - Pickup tracking and status */}
       <div className="card-subsection">
         <h4>Tracking history</h4>
         <ol className="timeline">{[...pickup.history].reverse().map(({ at, status, event, actor, scheduledAt }, index) =>
@@ -147,7 +177,8 @@ function PickupCard({ pickup, data, mutate }) {
   </article>;
 }
 
-// The collector overview shows future jobs that were accepted or are on the way.
+// Member 2 (Module 1) - Availability and job acceptance
+// Show upcoming accepted jobs on the collector dashboard.
 export function UpcomingJobs({ data, mutate }) {
   const now = Date.now();
   const jobs = data.pickups.filter(({ status, scheduledAt }) =>
@@ -160,6 +191,7 @@ export function UpcomingJobs({ data, mutate }) {
   </Panel>;
 }
 
+// Member 1 (Module 3) - Pickup tracking and status
 export function PickupList({ data, mutate, onlyRecent = false, onNew }) {
   const [filter, setFilter] = useState("");
   const pickups = data.pickups.filter(({ status, collection }) =>

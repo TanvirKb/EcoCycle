@@ -2,12 +2,14 @@
 
 import { Leaf } from "lucide-react";
 import { displayDate, Empty, Panel } from "../../shared/ui.jsx";
+import { CampaignImage } from "./campaign-images.jsx";
 
-// A customer can start a pickup from a campaign with its eligible category selected.
+// Member 4 (Module 1) - Recycling campaigns
+// Start a pickup with the campaign's category already selected.
 export function Campaigns({ data, onRequest }) {
   return <Panel title="Active campaigns">
     {data.campaigns.length ? <div className="program-grid">{data.campaigns.map((campaign) => <article className="program-card stack" key={campaign._id}>
-      <div className="icon-tile"><Leaf size={21} /></div>
+      {campaign.imageId ? <CampaignImage imageId={campaign.imageId} title={campaign.title} /> : <div className="icon-tile"><Leaf size={21} /></div>}
       <div><h3>{campaign.title}</h3><p className="muted">{campaign.categoryName} · {campaign.bonus} bonus points</p></div>
       {campaign.description && <p>{campaign.description}</p>}
       <p className="muted">{displayDate(campaign.startsAt, data.timeZone)} to {displayDate(campaign.endsAt, data.timeZone)} · {data.timeZone}</p>

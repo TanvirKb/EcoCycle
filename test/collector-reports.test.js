@@ -23,7 +23,7 @@ const reviews = [
   { _id: "external", collectorId: "other", rating: 1 },
 ];
 
-// Apply the report's date and collector filters to fixture pickups and reviews.
+// Use test pickups and reviews to check the date and collector filters.
 const db = { collection(name) {
   assert.equal(name, "pickups");
   return { aggregate(pipeline) {

@@ -1,6 +1,6 @@
 import { HttpError, requireCondition } from "../shared/http.js";
 
-// Give provider calls a common timeout and return errors that the frontend can display.
+// Use a common timeout and error response for external APIs.
 export async function serviceRequest(url, options, service, notFoundMessage) {
   let response;
   try {

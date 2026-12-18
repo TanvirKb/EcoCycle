@@ -1,4 +1,4 @@
-// Features use this error to send a specific HTTP status and message through the API handler.
+// Use this error to return the correct HTTP status and message.
 export class HttpError extends Error {
   constructor(status, message) {
     super(message);
@@ -14,12 +14,10 @@ export function requireRole(user, ...roles) {
   requireCondition(roles.includes(user.role), 403, "This action is unavailable for your role.");
 }
 
-// Read a JSON request and return the values parsed by the feature's validation schema.
+// Read the JSON body and validate the input.
 export async function readBody(request, schema) {
-  requireCondition(
-    request.headers.get("content-type")?.startsWith("application/json"),
-    415, "Send a JSON request."
-  );
+  const contentType = request.headers.get("content-type");
+  requireCondition(contentType?.startsWith("application/json"), 415, "Send a JSON request.");
   let body;
   try {
     body = await request.json();
