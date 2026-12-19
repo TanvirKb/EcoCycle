@@ -17,7 +17,7 @@ import { Directory } from "./features/reviews/directory.jsx";
 import { ProgramManager } from "./features/catalog/programs.jsx";
 import { Rewards } from "./features/rewards/rewards.jsx";
 import Profile from "./features/accounts/profile.jsx";
-import { Availability } from "./features/collectors/availability.jsx";
+import { Availability, AvailabilitySummary } from "./features/collectors/availability.jsx";
 import { api, Brand } from "./shared/ui.jsx";
 
 // Shared - Menus for the three roles
@@ -26,6 +26,7 @@ const routes = {
   home: ["Overview", LayoutDashboard],
   pickups: ["Pickups", Truck],
   availability: ["Availability", CalendarDays],
+  "availability-saved": ["Saved availability", CalendarDays],
   request: ["Request pickup", Plus],
   rewards: ["Rewards", Gift],
   campaigns: ["Campaigns", Leaf],
@@ -147,6 +148,12 @@ export default function Workspace() {
     go("request");
   }
 
+  // Member 2 (Module 1) - Open the saved schedule after a successful update.
+  function showSavedAvailability(availability) {
+    setData((current) => current && { ...current, user: { ...current.user, availability } });
+    go("availability-saved");
+  }
+
   async function refresh() {
     const version = ++requestVersion.current;
     foregroundRefreshes.current++;
@@ -223,11 +230,13 @@ export default function Workspace() {
       case "pickups":
         return <PickupList data={data} mutate={mutate} onNew={onNew} />;
       case "availability":
-        return account.role === "collector" && <Availability user={account} timeZone={data.timeZone} mutate={mutate} />;
+        return account.role === "collector" && <Availability user={account} timeZone={data.timeZone} mutate={mutate} onSaved={showSavedAvailability} />;
+      case "availability-saved":
+        return account.role === "collector" && <AvailabilitySummary user={account} timeZone={data.timeZone} onEdit={() => go("availability")} />;
       case "request":
         return <PickupRequest key={initialCategory} initialCategory={initialCategory} data={data} mutate={mutate} onCreated={() => go("pickups")} />;
       case "profile":
-        return <Profile data={data} mutate={mutate} />;
+        return <Profile data={data} mutate={mutate} onAvailabilitySaved={showSavedAvailability} />;
       case "collectors":
         return <Directory data={data} />;
       case "accounts":
@@ -251,7 +260,8 @@ export default function Workspace() {
       <nav aria-label="Dashboard">
         {menus[account.role].map((route) => {
           const [label, Icon] = routes[route];
-          return <button key={route} className={screen === route ? "nav-link selected" : "nav-link"} aria-current={screen === route ? "page" : undefined}
+          const selected = screen === route || (route === "availability" && screen === "availability-saved");
+          return <button key={route} className={selected ? "nav-link selected" : "nav-link"} aria-current={selected ? "page" : undefined}
             onClick={() => go(route)}><Icon size={19} /> {label}</button>;
         })}
       </nav>

@@ -30,19 +30,25 @@ function CollectionForm({ pickup, categories, submit }) {
   }
 
   function saveCollection(form) {
+    if (overLimit) return;
     const quantities = rows.map(({ categoryId, quantity }) => ({ categoryId, quantity: Number(quantity) }));
     return submit("collect", { quantities, notes: form.get("notes") });
   }
 
   const selectedCategories = new Set(rows.map(({ categoryId }) => categoryId));
-  return <ActionForm label="Save collected waste" onSubmit={saveCollection}>
+  // The form uses two decimal places, so add weights in hundredths of a kg.
+  const totalKg = rows.reduce((sum, { quantity }) => sum + Math.round(Number(quantity) * 100), 0) / 100;
+  const overLimit = totalKg > pickup.estimate;
+  return <ActionForm label="Save collected waste" onSubmit={saveCollection} disabled={overLimit}>
+    <p className="full muted" role="status">Requested: {pickup.estimate} kg · Total collected: {totalKg} kg</p>
+    {overLimit && <p className="message error full" role="alert">Total collected waste cannot exceed the requested {pickup.estimate} kg.</p>}
     {rows.map(({ key, categoryId, quantity }) => <div className="row full repeat-row" key={key}>
       <Field label="Collected category"><Select value={categoryId} onChange={(event) => update(key, "categoryId", event.target.value)} required>
         <option value="" disabled>Select a category</option>
         {categories.map(({ _id, name, active }) => <option key={_id} value={_id}
           disabled={_id !== categoryId && selectedCategories.has(_id)}>{name}{active === false ? " (inactive)" : ""}</option>)}
       </Select></Field>
-      <Field label="Actual kg"><input value={quantity} onChange={(event) => update(key, "quantity", event.target.value)} type="number" min=".01" max="100000" step=".01" required /></Field>
+      <Field label="Actual kg"><input value={quantity} onChange={(event) => update(key, "quantity", event.target.value)} type="number" min=".01" max={pickup.estimate} step=".01" required /></Field>
       {rows.length > 1 && <button type="button" className="button small icon" aria-label="Remove quantity" onClick={() => removeCategory(key)}><Trash2 size={17} /></button>}
     </div>)}
     {rows.length < Math.min(categories.length, 30) && <div className="full">

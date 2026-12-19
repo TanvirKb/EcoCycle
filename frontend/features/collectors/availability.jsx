@@ -5,11 +5,15 @@ import { Plus, Trash2 } from "lucide-react";
 import { ActionForm, Empty, Field, Panel, pickupSlots, Select } from "../../shared/ui.jsx";
 
 const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const dayNames = {
+  Sun: "Sunday", Mon: "Monday", Tue: "Tuesday", Wed: "Wednesday",
+  Thu: "Thursday", Fri: "Friday", Sat: "Saturday",
+};
 const endTimes = [...pickupSlots.slice(1), "24:00"];
 
 // Member 2 (Module 1) - Availability and job acceptance
 // Save the collector's available days and times for assignment.
-export function Availability({ user, timeZone, mutate }) {
+export function Availability({ user, timeZone, mutate, onSaved }) {
   const availability = user.availability ?? [];
   const [rows, setRows] = useState(() => availability.map((row, key) => ({ ...row, key })));
   const nextKey = useRef(availability.length);
@@ -27,9 +31,10 @@ export function Availability({ user, timeZone, mutate }) {
     setRows((current) => current.filter((row) => row.key !== key));
   }
 
-  function saveAvailability() {
+  async function saveAvailability() {
     const availability = rows.map(({ day, start, end }) => ({ day, start, end }));
-    return mutate("availability", "PATCH", { availability }, "Availability saved.");
+    const result = await mutate("availability", "PATCH", { availability }, "Availability saved.");
+    if (result) onSaved(availability);
   }
 
   return <Panel title="Weekly availability" description={`Add the time windows you can accept pickups in. Times use ${timeZone}.`}>
@@ -59,5 +64,22 @@ export function Availability({ user, timeZone, mutate }) {
         <Plus size={16} /> Add time window
       </button></div>}
     </ActionForm>
+  </Panel>;
+}
+
+// Member 2 (Module 1) - Show the saved weekly schedule after saving.
+export function AvailabilitySummary({ user, timeZone, onEdit }) {
+  const availability = [...(user.availability ?? [])].sort((a, b) =>
+    days.indexOf(a.day) - days.indexOf(b.day) || a.start.localeCompare(b.start)
+  );
+
+  return <Panel title="Saved weekly availability" description={`Collection time slots · ${timeZone}`}
+    aside={<button className="button small primary" onClick={onEdit}>Edit availability</button>}>
+    {availability.length ? <ul className="data-list">
+      {availability.map(({ day, start, end }, index) => <li className="row between" key={index}>
+        <strong>{dayNames[day]}</strong>
+        <span>{start} – {end}</span>
+      </li>)}
+    </ul> : <Empty>No working days or time windows have been set.</Empty>}
   </Panel>;
 }

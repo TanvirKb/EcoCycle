@@ -113,21 +113,37 @@ export async function getPickupRoute(db, user, pickupId, origin) {
 }
 
 // Member 3 (Module 1) - Earn recycling points
-function pointsForWeight(quantity, pointsPerKg) {
-  // Use exact decimal arithmetic so rounding cannot award the wrong number of points.
+function decimalWeight(quantity) {
   const [mantissa, exponent = "0"] = quantity.toString().split("e");
   const [whole, fraction = ""] = mantissa.split(".");
   // Handle very small weights written in scientific notation.
   const scale = fraction.length - Number(exponent);
   const units = BigInt(whole + fraction);
+  return { units, scale };
+}
+
+function pointsForWeight(quantity, pointsPerKg) {
+  // Use exact decimal arithmetic so rounding cannot award the wrong number of points.
+  const { units, scale } = decimalWeight(quantity);
   return Number(units * BigInt(pointsPerKg) / (10n ** BigInt(scale)));
 }
 
 // Member 2 (Module 3) - Collected waste records
+// Compare the total collected weight with the requested weight without rounding errors.
+function exceedsRequestedWeight(quantities, estimate) {
+  const weights = [estimate, ...quantities.map(({ quantity }) => quantity)].map(decimalWeight);
+  const scale = Math.max(...weights.map((weight) => weight.scale));
+  const [limit, ...collected] = weights.map((weight) => weight.units * 10n ** BigInt(scale - weight.scale));
+  return collected.reduce((sum, weight) => sum + weight, 0n) > limit;
+}
+
 // Save actual weights and calculate the points for each category.
 async function collectionDetails(db, session, pickup, quantities, notes) {
   const categoryIds = quantities.map(({ categoryId }) => categoryId);
   requireCondition(new Set(categoryIds).size === categoryIds.length, 400, "Enter each waste category once.");
+  requireCondition(Number.isFinite(pickup.estimate) && pickup.estimate > 0, 409, "This pickup has no valid requested weight.");
+  requireCondition(!exceedsRequestedWeight(quantities, pickup.estimate), 400,
+    `Total collected waste cannot exceed the requested ${pickup.estimate} kg.`);
   const categories = await db.collection("categories").find({ _id: { $in: categoryIds } }, { session }).toArray();
   requireCondition(categories.length === categoryIds.length, 400, "Choose valid waste categories.");
   const categoriesById = new Map(categories.map((category) => [category._id, category]));

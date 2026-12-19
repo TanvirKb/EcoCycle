@@ -119,9 +119,29 @@ test("completion credits actual recyclable weight exactly once and records the a
 test("collection keeps whole-point flooring and supports small quantities", async () => {
   for (const [quantity, expected] of [[0.2899999999999999, 28], [1e-7, 0], [100000, 10000000]]) {
     const { pickup, act } = pickupFixture();
+    pickup.estimate = 100000;
     await act({ action: "collect", quantities: [{ categoryId: paperId, quantity }], notes: "" });
     assert.equal(pickup.collection.entries[0].points, expected);
   }
+});
+
+test("collections cannot exceed the requested total across all categories", async () => {
+  const { pickup, act, ledger } = pickupFixture();
+  pickup.estimate = 0.3;
+  const collect = (quantities) => act({ action: "collect", quantities });
+  await assert.rejects(() => collect([{ categoryId: paperId, quantity: 0.31 }]), { status: 400 });
+  await assert.rejects(() => collect([
+    { categoryId: paperId, quantity: 0.2 },
+    { categoryId: organicId, quantity: 0.11 },
+  ]), { status: 400 });
+  assert.equal(pickup.status, "on the way");
+  assert.equal(pickup.collection, undefined);
+  assert.equal(ledger.length, 0);
+  // Decimal totals such as 0.1 + 0.2 must be allowed at the exact limit.
+  await collect([{ categoryId: paperId, quantity: 0.1 }, { categoryId: organicId, quantity: 0.2 }]);
+  assert.equal(pickup.status, "collected");
+  await act({ action: "complete" });
+  assert.equal(ledger[0].points, 10);
 });
 
 test("a non-recyclable pickup completes without a balance or history entry", async () => {

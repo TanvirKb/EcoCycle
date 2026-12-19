@@ -8,7 +8,7 @@ import { ActionForm, Badge, Field, Panel } from "../../shared/ui.jsx";
 
 // Shared - Profile management
 // Show saved addresses for customers, and reviews and availability for collectors.
-export default function Profile({ data, mutate }) {
+export default function Profile({ data, mutate, onAvailabilitySaved }) {
   const { user, timeZone } = data;
   const collector = user.role === "collector";
   const [addresses, setAddresses] = useState(() => (user.savedAddresses || []).map((item, key) => ({ ...item, key })));
@@ -57,6 +57,6 @@ export default function Profile({ data, mutate }) {
     {collector && data.collectorProfile && <Panel title="Customer reviews">
       <div className="stack"><CollectorFeedback collector={data.collectorProfile} timeZone={timeZone} /></div>
     </Panel>}
-    {collector && <Availability user={user} timeZone={timeZone} mutate={mutate} />}
+    {collector && <Availability user={user} timeZone={timeZone} mutate={mutate} onSaved={onAvailabilitySaved} />}
   </div>;
 }
