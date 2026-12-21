@@ -12,7 +12,10 @@ function fixture(pickups = emptyPickups, rewards = { periods: [], earned: [] }) 
     aggregate(pipeline) {
       pipelines.set(name, pipeline);
       return {
-        next: async () => structuredClone(name === "pickups" ? pickups : rewards),
+        next: async () => {
+          if (name === "pickups") return structuredClone(pickups);
+          return structuredClone(rewards);
+        },
         toArray: async () => [],
       };
     },

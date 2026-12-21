@@ -134,6 +134,8 @@ test("pickup events queue personalized templates and invalidate superseded remin
   assert.match(requested[0].html, /EcoCycle.*Confirmation/s);
   assert.match(requested[0].html, /20 A&amp;B Road &lt;Gate&gt;/);
   assert.match(requested[0].html, /Ava &lt;Test&gt;/);
+  assert.match(requested[0].html, /style="padding:20px 24px;background:#226345/);
+  assert.doesNotMatch(requested[0].html, /style="undefined"|\{\{\w+\}\}/);
   assert.match(requested[0].body, /20 A&B Road <Gate>/);
   assert.ok(requested[0].html.includes(pickup._id));
   await queuePickupEmails(db, pickup, "requested", 0, session);
@@ -212,7 +214,9 @@ test("SendGrid delivery claims once, retries explicit transient errors, and leav
   const pickup = await create();
   const [job] = forEvent(jobs, "requested", pickup);
   const parallel = await Promise.all([dispatchEmails(db), dispatchEmails(db)]);
-  assert.equal(parallel.reduce((sum, { sent }) => sum + sent, 0), 1);
+  let sentCount = 0;
+  for (const result of parallel) sentCount += result.sent;
+  assert.equal(sentCount, 1);
   assert.equal(job.state, "sent");
   assert.equal(sent[0].from.email, settings.SENDGRID_FROM_EMAIL);
   assert.deepEqual(sent[0].personalizations, [{ to: [{ email: customer.email }], custom_args: { ecocycle_notification: job._id } }]);

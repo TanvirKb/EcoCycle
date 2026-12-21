@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{title}}</title>
+</head>
+<body class="email-body">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+    <tr><td align="center" class="email-outer">
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" class="email-card">
+        <tr><td class="email-header"><strong>EcoCycle</strong></td></tr>
+        <tr><td class="email-content">
+          <p class="email-label">{{label}}</p>
+          <h1 class="email-title">{{title}}</h1>
+          <p class="email-greeting">{{greeting}}</p>
+          <p class="email-message">{{message}}</p>
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" class="email-details">
+            {{rows}}
+          </table>
+          <p class="email-footer">Open EcoCycle for details.</p>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>

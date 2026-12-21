@@ -24,6 +24,7 @@ export async function sendPickupEmail({ _id, to, subject, body, html }) {
   const status = response.status;
   const retryAfter = response.headers.get("retry-after");
   let reason;
+  // A 403 can mean the sender email has not been verified in SendGrid.
   if (status === 403) {
     const { errors } = await response.json().catch(() => ({})) ?? {};
     if (Array.isArray(errors) && errors.some((error) => /verified sender identity/i.test(String(error?.message)))) {

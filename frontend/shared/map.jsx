@@ -6,7 +6,8 @@ import markerAsset from "leaflet/dist/images/marker-icon.png";
 import { api, Field } from "./ui.jsx";
 
 const dhaka = [23.8103, 90.4125];
-const markerUrl = typeof markerAsset === "string" ? markerAsset : markerAsset.src;
+let markerUrl = markerAsset;
+if (typeof markerAsset !== "string") markerUrl = markerAsset.src;
 
 function pointFromMap(position) {
   const { lat, lng } = position.wrap();
@@ -31,9 +32,8 @@ export function locate() {
     }
 
     function onLocationError({ code }) {
-      const message = code === 1
-        ? "Location permission was denied."
-        : "Unable to access your current location.";
+      let message = "Unable to access your current location.";
+      if (code === 1) message = "Location permission was denied.";
       reject(new Error(message));
     }
 
@@ -73,12 +73,18 @@ export function PickupMap({ point, onSelect, routePath, origin, onSelectOrigin }
         if (element.clientWidth && element.clientHeight) map.invalidateSize({ pan: false });
       });
       observer.observe(element);
-      const marker = onSelect ? createMarker(dhaka, {
-        draggable: true, autoPan: true, alt: "Pickup location marker",
-        icon: icon({ iconUrl: markerUrl, iconSize: [25, 41], iconAnchor: [12, 41] }),
-      }) : circleMarker(dhaka, {
-        radius: 8, color: "white", fillColor: "#226345", fillOpacity: 1, weight: 2, interactive: false,
-      });
+      // Use a draggable pin for the customer and a fixed green marker for the collector.
+      let marker;
+      if (onSelect) {
+        marker = createMarker(dhaka, {
+          draggable: true, autoPan: true, alt: "Pickup location marker",
+          icon: icon({ iconUrl: markerUrl, iconSize: [25, 41], iconAnchor: [12, 41] }),
+        });
+      } else {
+        marker = circleMarker(dhaka, {
+          radius: 8, color: "white", fillColor: "#226345", fillOpacity: 1, weight: 2, interactive: false,
+        });
+      }
       if (onSelect) {
         map.on("click", ({ latlng }) => onSelect(pointFromMap(latlng)));
         marker.on("dragend", () => onSelect(pointFromMap(marker.getLatLng())));
@@ -90,6 +96,7 @@ export function PickupMap({ point, onSelect, routePath, origin, onSelectOrigin }
       setLayers({ map, marker, route, routeStart });
     }
     setup().catch(() => { if (!cancelled) setError("The map could not load."); });
+    // Remove the map and observer when the component closes.
     return () => {
       cancelled = true;
       observer?.disconnect();
@@ -102,6 +109,7 @@ export function PickupMap({ point, onSelect, routePath, origin, onSelectOrigin }
   const originLat = origin?.lat;
   const originLng = origin?.lng;
 
+  // Listen for clicks when the collector is selecting a starting point.
   useEffect(() => {
     if (!layers || !onSelectOrigin) return;
     const { map } = layers;
@@ -110,6 +118,7 @@ export function PickupMap({ point, onSelect, routePath, origin, onSelectOrigin }
     return () => { map.off("click", chooseOrigin); };
   }, [layers, onSelectOrigin]);
 
+  // Move the pickup marker when the selected coordinates change.
   useEffect(() => {
     if (!layers) return;
     const { map, marker } = layers;
@@ -121,10 +130,12 @@ export function PickupMap({ point, onSelect, routePath, origin, onSelectOrigin }
     map.panTo([lat, lng]);
   }, [layers, lat, lng]);
 
+  // Draw the route and zoom the map to fit it.
   useEffect(() => {
     if (!layers) return;
     const { map, route, routeStart } = layers;
-    const selectedOrigin = isMapPoint({ lat: originLat, lng: originLng }) ? [originLat, originLng] : null;
+    let selectedOrigin = null;
+    if (isMapPoint({ lat: originLat, lng: originLng })) selectedOrigin = [originLat, originLng];
     const start = selectedOrigin ?? routePath?.[0];
     route.setLatLngs(routePath || []);
     if (start) routeStart.setLatLng(start).addTo(map);
@@ -163,7 +174,8 @@ export function LocationPicker({ address, onAddressChange, confirmed, onConfirm 
   const revision = useRef(0);
   const coordinates = { lat: Number(point.lat), lng: Number(point.lng) };
   const hasCoordinates = point.lat !== "" && point.lng !== "";
-  const selected = hasCoordinates && isMapPoint(coordinates) ? coordinates : null;
+  let selected = null;
+  if (hasCoordinates && isMapPoint(coordinates)) selected = coordinates;
 
   const selectPoint = useCallback((next) => {
     revision.current++;
@@ -212,11 +224,17 @@ export function LocationPicker({ address, onAddressChange, confirmed, onConfirm 
     onConfirm({ point: selected, address: trimmedAddress });
   }
 
+  let locationLabel = "Use my location";
+  if (locating) locationLabel = "Finding location…";
+  let addressLabel = "Find address from pin";
+  if (lookup?.pending) addressLabel = "Looking up address…";
+  let addressMessage = "No address was found for this pin.";
+  if (lookup?.unavailable) addressMessage = "Address lookup is unavailable.";
   return <div className="location-picker full">
     <div className="row between">
       <span className="row"><MapPin size={18} /> <strong>Pickup point</strong></span>
       <button className="button small" type="button" disabled={locating} onClick={currentLocation}>
-        <LocateFixed size={16} /> {locating ? "Finding location…" : "Use my location"}
+        <LocateFixed size={16} /> {locationLabel}
       </button>
     </div>
     <p className="muted">Click the map to choose a pickup point, drag the marker to adjust it, or enter coordinates below.</p>
@@ -227,7 +245,7 @@ export function LocationPicker({ address, onAddressChange, confirmed, onConfirm 
     </div>
     <div className="row">
       <button className="button small" type="button" disabled={!selected || locating || lookup?.pending} onClick={findAddress}>
-        {lookup?.pending ? "Looking up address…" : "Find address from pin"}
+        {addressLabel}
       </button>
       <button className="button small primary" type="button" disabled={locating || confirmed} onClick={confirmLocation}>Confirm Location</button>
     </div>
@@ -236,7 +254,7 @@ export function LocationPicker({ address, onAddressChange, confirmed, onConfirm 
       <button className="button small" type="button" onClick={() => onAddressChange(lookup.address)}>Use suggested address</button>
     </div>}
     {lookup && !lookup.pending && !lookup.address && <p className="muted" role="status">
-      {lookup.unavailable ? "Address lookup is unavailable." : "No address was found for this pin."} You can enter the pickup address manually.
+      {addressMessage} You can enter the pickup address manually.
     </p>}
     {confirmed && <p role="status">Location confirmed · {address.trim()}</p>}
     {error && <p className="message error" role="alert">{error}</p>}

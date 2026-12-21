@@ -27,28 +27,63 @@ export async function dashboard(db, user) {
   const customer = user.role === "customer";
   const collector = user.role === "collector";
   const now = new Date();
-  const categoryFilter = customer ? { active: true } : {};
-  const campaignFilter = admin ? {} : { startsAt: { $lte: now }, endsAt: { $gt: now } };
+  const categoryFilter = {};
+  if (customer) categoryFilter.active = true;
+  let campaignFilter = {};
+  if (!admin) campaignFilter = { startsAt: { $lte: now }, endsAt: { $gt: now } };
   const customerFilter = { customerId: user._id };
+  const rewardFilter = {};
+  if (!admin) rewardFilter.active = true;
+
+  // Choose the private queries allowed for the current role.
+  let complaintsQuery = [];
+  let usersQuery = [];
+  let ledgerQuery = [];
+  let collectorsQuery = [];
+  let summaryQuery = null;
+  let reviewsQuery = [];
+
+  if (admin || customer) complaintsQuery = listComplaints(db, user);
+  if (admin) {
+    usersQuery = db.collection("users").find({ role: { $ne: "admin" } }, { projection: userProjection }).sort({ createdAt: -1 }).toArray();
+  }
+  if (customer) {
+    ledgerQuery = pointHistory(db, customerFilter);
+    collectorsQuery = collectorDirectory(db);
+    reviewsQuery = db.collection("reviews").find(customerFilter, { projection: { _id: 1 } }).toArray();
+  }
+  if (collector) collectorsQuery = collectorDirectory(db, user._id);
+  if (!customer) summaryQuery = report(db, user, new URLSearchParams());
+  // Get independent lists together so the dashboard does not wait for each query separately.
   const [pickups, categories, campaigns, rewards, complaints, users, ledger, collectors, summary, reviewed] = await Promise.all([
     listPickups(db, user),
     db.collection("categories").find(categoryFilter).sort({ name: 1 }).toArray(),
     db.collection("campaigns").find(campaignFilter).sort({ startsAt: -1 }).toArray(),
-    db.collection("rewards").find(admin ? {} : { active: true }).sort({ points: 1 }).toArray(),
-    admin || customer ? listComplaints(db, user) : [],
-    admin ? db.collection("users").find({ role: { $ne: "admin" } }, { projection: userProjection }).sort({ createdAt: -1 }).toArray() : [],
-    customer ? pointHistory(db, customerFilter) : [],
-    customer || collector ? collectorDirectory(db, collector ? user._id : undefined) : [],
-    customer ? null : report(db, user, new URLSearchParams()),
-    customer ? db.collection("reviews").find(customerFilter, { projection: { _id: 1 } }).toArray() : [],
+    db.collection("rewards").find(rewardFilter).sort({ points: 1 }).toArray(),
+    complaintsQuery, usersQuery, ledgerQuery, collectorsQuery, summaryQuery, reviewsQuery,
   ]);
-  const activeCategoryIds = new Set(categories.map(({ _id }) => _id));
-  const visibleCampaigns = customer ? campaigns.filter(({ categoryId }) => activeCategoryIds.has(categoryId)) : campaigns;
-  return {
+  let visibleCampaigns = campaigns;
+  if (customer) {
+    const activeCategoryIds = new Set();
+    for (const category of categories) {
+      activeCategoryIds.add(category._id);
+    }
+    visibleCampaigns = [];
+    for (const campaign of campaigns) {
+      if (activeCategoryIds.has(campaign.categoryId)) visibleCampaigns.push(campaign);
+    }
+  }
+  const reviewedPickupIds = [];
+  for (const review of reviewed) {
+    reviewedPickupIds.push(review._id);
+  }
+  const result = {
     user: publicUser(user), timeZone, pickups, categories,
     campaigns: visibleCampaigns,
     rewards, complaints, users, ledger,
-    collectors: customer ? collectors : [], summary, reviewed: reviewed.map(({ _id }) => _id),
-    ...(collector && { collectorProfile: collectors[0] ?? null }),
+    collectors: [], summary, reviewed: reviewedPickupIds,
   };
+  if (customer) result.collectors = collectors;
+  if (collector) result.collectorProfile = collectors[0] ?? null;
+  return result;
 }

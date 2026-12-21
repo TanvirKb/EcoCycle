@@ -17,19 +17,27 @@ export default function PickupRequest({ data, mutate, onCreated, initialCategory
   const [submitting, setSubmitting] = useState(false);
   const now = Date.now();
   const selectedCategoryId = draft?.categoryId ?? category;
-  const eligibleCampaigns = campaigns.filter((campaign) =>
-    campaign.categoryId === selectedCategoryId
-    && Date.parse(campaign.startsAt) <= now && Date.parse(campaign.endsAt) > now
-  );
+  const eligibleCampaigns = [];
+  let hasBonus = false;
+  for (const campaign of campaigns) {
+    const sameCategory = campaign.categoryId === selectedCategoryId;
+    const active = Date.parse(campaign.startsAt) <= now && Date.parse(campaign.endsAt) > now;
+    if (sameCategory && active) {
+      eligibleCampaigns.push(campaign);
+      if (campaign.bonus > 0) hasBonus = true;
+    }
+  }
 
   function changeAddress(next) {
     setAddress(next);
+    // An address change requires the customer to confirm the location again.
     setLocation(null);
   }
 
   function chooseSavedAddress(event) {
     const index = event.target.value;
-    const selectedAddress = index ? user.savedAddresses[Number(index)].address : user.address;
+    let selectedAddress = user.address;
+    if (index) selectedAddress = user.savedAddresses[Number(index)].address;
     changeAddress(selectedAddress);
   }
 
@@ -48,11 +56,14 @@ export default function PickupRequest({ data, mutate, onCreated, initialCategory
     }
     setDraft({
       categoryId: category, estimate: Number(fields.get("estimate")),
-      scheduledAt, ...location, description: fields.get("description").trim(), image: photo.image,
+      scheduledAt,
+      point: location.point, address: location.address,
+      description: fields.get("description").trim(), image: photo.image,
     });
   }
 
   async function confirm() {
+    // The reviewed draft is submitted only when the customer confirms it.
     if (Date.parse(draft.scheduledAt) <= Date.now()) {
       setDraft(null);
       setRequestError("Choose a future pickup time.");
@@ -69,37 +80,52 @@ export default function PickupRequest({ data, mutate, onCreated, initialCategory
 
   const campaignNotice = eligibleCampaigns.length > 0 && <div className="message full" role="status">
     <strong>Eligible campaigns</strong>
-    <ul className="plain-list">{eligibleCampaigns.map(({ _id, title, bonus, endsAt }) => <li key={_id}>
-      {title}{bonus > 0 && ` · ${bonus} bonus points`} · Request before {displayDate(endsAt, timeZone)} ({timeZone})
+    <ul className="plain-list">{eligibleCampaigns.map((campaign) => <li key={campaign._id}>
+      {campaign.title}{campaign.bonus > 0 && ` · ${campaign.bonus} bonus points`} · Request before {displayDate(campaign.endsAt, timeZone)} ({timeZone})
     </li>)}</ul>
-    {eligibleCampaigns.some(({ bonus }) => bonus > 0) && <p>Bonus points are awarded after the eligible waste is collected and the pickup is completed.</p>}
+    {hasBonus && <p>Bonus points are awarded after the eligible waste is collected and the pickup is completed.</p>}
   </div>;
 
   const editor = <ActionForm onSubmit={review} label="Review request">
       {!draft && campaignNotice}
-      <Field label="Waste category"><Select value={category} onChange={(event) => setCategory(event.target.value)} required>
-        <option value="" disabled>Select a category</option>
-        {categories.map(({ _id, name }) => <option key={_id} value={_id}>{name}</option>)}
-      </Select></Field>
-      <Field label="Estimated quantity (kg)"><input name="estimate" type="number" min=".01" max="100000" step=".01" required /></Field>
+      <Field label="Waste category">
+        <Select value={category} onChange={(event) => setCategory(event.target.value)} required>
+          <option value="" disabled>Select a category</option>
+          {categories.map((item) => <option key={item._id} value={item._id}>{item.name}</option>)}
+        </Select>
+      </Field>
+      <Field label="Estimated quantity (kg)">
+        <input name="estimate" type="number" min=".01" max="100000" step=".01" required />
+      </Field>
       <DateSlot timeZone={timeZone} />
       {user.savedAddresses?.length > 0 && <Field label="Choose a saved address" full>
         <Select defaultValue="" onChange={chooseSavedAddress}>
           <option value="">Default pickup address</option>
-          {user.savedAddresses.map(({ label }, index) => <option value={index} key={index}>{label}</option>)}
+          {user.savedAddresses.map((item, index) => <option value={index} key={index}>{item.label}</option>)}
         </Select>
       </Field>}
-      <Field label="Pickup address" full><input name="address" value={address} onChange={(event) => changeAddress(event.target.value)} minLength={5} maxLength={240} required /></Field>
+      <Field label="Pickup address" full>
+        <input name="address" value={address} onChange={(event) => changeAddress(event.target.value)}
+          minLength={5} maxLength={240} required />
+      </Field>
       <LocationPicker address={address} onAddressChange={changeAddress} confirmed={Boolean(location)} onConfirm={setLocation} />
-      <Field label="Description" full><textarea name="description" rows="3" maxLength={1000} placeholder="Add instructions for the collector if needed" /></Field>
+      <Field label="Description" full>
+        <textarea name="description" rows="3" maxLength={1000} placeholder="Add instructions for the collector if needed" />
+      </Field>
       <PickupPhoto photo={photo} categories={categories} onSelectCategory={setCategory} />
       {requestError && <p role="alert" className="message error full">{requestError}</p>}
     </ActionForm>;
 
-  return <Panel title={draft ? "Review pickup request" : "Pickup details"}
-    description={draft ? undefined : "Choose what to collect and where to meet your collector."}>
+  let title = "Pickup details";
+  let description = "Choose what to collect and where to meet your collector.";
+  if (draft) {
+    title = "Review pickup request";
+    description = undefined;
+  }
+  return <Panel title={title} description={description}>
     <div hidden={Boolean(draft)}>
-      {categories.length ? editor : <Empty>No active waste categories are available.</Empty>}
+      {categories.length > 0 && editor}
+      {categories.length === 0 && <Empty>No active waste categories are available.</Empty>}
     </div>
     {draft && <ActionForm onSubmit={confirm} label="Confirm pickup request">
       {campaignNotice}

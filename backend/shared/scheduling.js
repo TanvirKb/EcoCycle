@@ -11,7 +11,9 @@ export const slotSchema = z.iso.datetime({ offset: true }).transform((value) => 
   .refine((value) => value.getTime() > Date.now(), "Choose a future pickup time.")
   .refine((value) => {
     const minute = pickupTimeFormatter.formatToParts(value).find(({ type }) => type === "minute").value;
-    return ["00", "30"].includes(minute) && value.getUTCSeconds() === 0 && value.getUTCMilliseconds() === 0;
+    const validMinute = ["00", "30"].includes(minute);
+    const exactTime = value.getUTCSeconds() === 0 && value.getUTCMilliseconds() === 0;
+    return validMinute && exactTime;
   }, "Choose a 30-minute pickup slot.");
 
 export const id = z.uuid();

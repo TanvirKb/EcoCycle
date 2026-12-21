@@ -1,0 +1,13 @@
+.email-body { margin:0;background:#f4f7f4;color:#1b2923;font-family:Arial,sans-serif;font-size:16px;line-height:1.5 }
+.email-outer { padding:16px }
+.email-card { max-width:600px;background:#fff;border:1px solid #dce6df;text-align:left }
+.email-header { padding:20px 24px;background:#226345;color:#fff;font-size:23px }
+.email-content { padding:24px }
+.email-label { margin:0;color:#226345;font-size:14px;font-weight:bold }
+.email-title { margin:6px 0 16px;font-size:26px;line-height:1.25 }
+.email-greeting { margin:0 0 8px }
+.email-message { margin:0 0 20px }
+.email-details { background:#f4f7f4;word-break:break-word }
+.email-detail-row { padding:10px 16px;border-bottom:1px solid #dce6df }
+.email-detail-label { font-size:13px;color:#52665c }
+.email-footer { margin:20px 0 0;color:#52665c }

@@ -8,7 +8,8 @@ const collector = { _id: "collector", role: "collector", status: "active", name:
 const customerAccount = { _id: "customer", role: "customer", name: "Customer", email: "customer@example.test" };
 
 function pickupFixture({ newRequest = false } = {}) {
-  const pickup = newRequest ? {} : {
+  let pickup = {};
+  if (!newRequest) pickup = {
     _id: "pickup", status: "on the way", categoryId: paperId, categoryName: "Paper",
     collectorId: collector._id, customerId: "customer", customerEmail: "customer@example.test",
     estimate: 50, scheduledAt: new Date(), history: [], campaigns: [],
@@ -27,8 +28,14 @@ function pickupFixture({ newRequest = false } = {}) {
     },
     campaigns: { find: () => ({ toArray: async () => [] }) },
     pickups: {
-      find: (query) => ({ sort: () => ({ toArray: async () => matchesPickup(query) ? [structuredClone(pickup)] : [] }) }),
-      findOne: async (query) => matchesPickup(query) ? structuredClone(pickup) : null,
+      find: (query) => ({ sort: () => ({ toArray: async () => {
+        if (matchesPickup(query)) return [structuredClone(pickup)];
+        return [];
+      } }) }),
+      findOne: async (query) => {
+        if (matchesPickup(query)) return structuredClone(pickup);
+        return null;
+      },
       insertOne: async (record) => { Object.assign(pickup, record); },
       updateOne: async (query, update) => {
         assert.equal(query._id, pickup._id);

@@ -5,7 +5,10 @@ import { requireCondition } from "../../shared/http.js";
 
 const deriveKey = promisify(scrypt);
 const lifetimeSeconds = 60 * 60 * 24 * 7;
-const digest = (token) => createHash("sha256").update(token).digest("hex");
+// Store only a hash of the session token in the database.
+function digest(token) {
+  return createHash("sha256").update(token).digest("hex");
+}
 // Run the password check even if the email is not registered.
 const missingPasswordHash = `${"0".repeat(32)}:${"0".repeat(128)}`;
 // Shared - Authentication and profile
@@ -51,7 +54,9 @@ export async function hashPassword(value) {
 async function verifyPassword(value, stored) {
   const [salt, expected] = (stored || missingPasswordHash).split(":");
   const actual = await deriveKey(value, salt, 64);
-  return timingSafeEqual(actual, Buffer.from(expected, "hex")) && Boolean(stored);
+  // Compare hashes in constant time to protect password checks.
+  const matches = timingSafeEqual(actual, Buffer.from(expected, "hex"));
+  return matches && Boolean(stored);
 }
 
 export function publicUser(user) {
@@ -63,10 +68,12 @@ export async function register(db, { password, ...data }) {
   const { role } = data;
   const user = {
     _id: randomUUID(), ...data, passwordHash: await hashPassword(password),
-    status: role === "collector" ? "pending" : "active",
+    status: "active",
     createdAt: new Date(),
-    ...(role === "customer" ? { points: 0 } : { availability: [] }),
   };
+  if (role === "collector") user.status = "pending";
+  if (role === "customer") user.points = 0;
+  else user.availability = [];
   await db.collection("users").insertOne(user);
   return user;
 }
@@ -91,7 +98,8 @@ export async function currentUser(db, token) {
   const session = await db.collection("sessions").findOne({
     _id: digest(token), expiresAt: { $gt: new Date() },
   });
-  return session ? db.collection("users").findOne({ _id: session.userId }) : null;
+  if (!session) return null;
+  return db.collection("users").findOne({ _id: session.userId });
 }
 
 export async function logout(db, token) {

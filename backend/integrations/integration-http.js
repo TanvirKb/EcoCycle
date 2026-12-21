@@ -14,5 +14,9 @@ export async function serviceRequest(url, options, service, notFoundMessage) {
 }
 
 export function jsonPost(headers, body) {
-  return { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) };
+  return {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...headers },
+    body: JSON.stringify(body),
+  };
 }

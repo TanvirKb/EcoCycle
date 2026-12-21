@@ -30,6 +30,11 @@ export async function identifyWaste(image, categories) {
   const key = process.env.GEMINI_API_KEY?.trim();
   requireCondition(key, 503, "Gemini is not configured.");
   const model = encodeURIComponent(process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite");
+  // Ask Gemini for the same JSON fields every time, with a percentage for each category.
+  const percentageFields = {};
+  for (const name of percentageCategories) {
+    percentageFields[name] = { type: "integer", minimum: 0, maximum: 100 };
+  }
   const response = await serviceRequest(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
     jsonPost({ "x-goog-api-key": key }, {
@@ -44,7 +49,7 @@ export async function identifyWaste(image, categories) {
           properties: {
             percentages: {
               type: "object",
-              properties: Object.fromEntries(percentageCategories.map((name) => [name, { type: "integer", minimum: 0, maximum: 100 }])),
+              properties: percentageFields,
               required: percentageCategories,
             },
             explanation: { type: "string", description: "One short sentence, at most 240 characters." },
@@ -66,8 +71,13 @@ async function readSuggestion(response, eligible) {
     return { suggestion: null, explanation: unclearImage };
   }
   const parts = candidate.content?.parts;
-  const text = Array.isArray(parts) ? parts.filter((part) => !part?.thought && typeof part?.text === "string")
-    .map(({ text }) => text).join("") : "";
+  // Gemini can return multiple text parts. Only its final answer is needed.
+  let text = "";
+  if (Array.isArray(parts)) {
+    for (const part of parts) {
+      if (!part?.thought && typeof part?.text === "string") text += part.text;
+    }
+  }
   if (!text) return { suggestion: null, explanation: unclearImage };
   let prediction;
   try {
@@ -75,11 +85,19 @@ async function readSuggestion(response, eligible) {
   } catch {
     throw new HttpError(502, invalidGeminiResponse);
   }
-  const percentages = percentageCategories.map((name) => ({ name, percentage: prediction?.percentages?.[name] }));
-  const validPercentages = percentages.every(({ percentage }) =>
-    Number.isInteger(percentage) && percentage >= 0 && percentage <= 100
-  );
-  const total = validPercentages ? percentages.reduce((sum, { percentage }) => sum + percentage, 0) : 0;
+  // Check the percentages before suggesting a category.
+  const percentages = [];
+  let validPercentages = true;
+  let total = 0;
+  for (const name of percentageCategories) {
+    const percentage = prediction?.percentages?.[name];
+    percentages.push({ name, percentage });
+    if (Number.isInteger(percentage) && percentage >= 0 && percentage <= 100) {
+      total += percentage;
+    } else {
+      validPercentages = false;
+    }
+  }
   requireCondition(
     typeof prediction?.explanation === "string" && validPercentages && total === 100,
     502, invalidGeminiResponse,
@@ -88,6 +106,7 @@ async function readSuggestion(response, eligible) {
   // Suggest the category with the highest percentage if it is available.
   percentages.sort((a, b) => b.percentage - a.percentage);
   const [first, second] = percentages;
-  const suggestion = first.percentage > second.percentage ? eligible.get(first.name) : null;
+  let suggestion = null;
+  if (first.percentage > second.percentage) suggestion = eligible.get(first.name);
   return { suggestion: suggestion || null, explanation: explanation || unclearImage, percentages };
 }

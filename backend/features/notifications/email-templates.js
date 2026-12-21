@@ -1,4 +1,25 @@
 import { timeZone } from "../../shared/scheduling.js";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+// Member 3 (Module 2) - Email layout and CSS are in separate files.
+const emailFolder = join(process.cwd(), "backend", "features", "notifications");
+const emailHtml = readFileSync(join(emailFolder, "email-template.html"), "utf8");
+const emailRow = readFileSync(join(emailFolder, "email-row.html"), "utf8");
+const emailCss = readFileSync(join(emailFolder, "email-styles.css"), "utf8");
+const emailStyles = {};
+
+// Read the simple class rules from our CSS file.
+for (const rule of emailCss.split("}")) {
+  const [selector, declarations] = rule.split("{");
+  if (!declarations) continue;
+  emailStyles[selector.trim().slice(1)] = declarations.trim();
+}
+
+// Copy CSS into the outgoing email because email clients may remove style sheets.
+function inlineStyles(html) {
+  return html.replace(/class="([^"]+)"/g, (match, name) => `style="${emailStyles[name]}"`);
+}
 
 const dateFormat = new Intl.DateTimeFormat("en-GB", {
   timeZone, dateStyle: "medium", timeStyle: "short",
@@ -42,40 +63,39 @@ const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (character) => h
 
 export function pickupEmail(pickup, event, recipient) {
   const { label, title, message } = templates[event];
-  const name = recipient === "collector" ? pickup.collectorName : pickup.customerName;
-  const greeting = name ? `Hi ${name},` : "Hello,";
+  let name = pickup.customerName;
+  if (recipient === "collector") name = pickup.collectorName;
+  let greeting = "Hello,";
+  if (name) greeting = `Hi ${name},`;
+  // Select the information for the person receiving the email.
+  let contact = ["Collector", pickup.collectorName];
+  if (event === "rescheduled") contact = ["Collector", null];
+  if (recipient === "collector") contact = ["Customer", pickup.customerName];
   const fields = [
     ["Pickup ID", pickup._id],
     ["Status", pickup.status?.replace(/^./, (letter) => letter.toUpperCase())],
     ["Schedule", `${dateFormat.format(pickup.scheduledAt)} (${timeZone})`],
     ["Pickup address", pickup.address],
     ["Waste category", pickup.categoryName],
-    recipient === "collector" ? ["Customer", pickup.customerName]
-      : ["Collector", event === "rescheduled" ? null : pickup.collectorName],
-  ].filter(([, value]) => value);
-  const rows = fields.map(([key, value]) => `
-    <tr><td style="padding:10px 16px;border-bottom:1px solid #dce6df">
-      <strong style="font-size:13px;color:#52665c">${key}</strong><br>${escapeHtml(value)}
-    </td></tr>`).join("");
+    contact,
+  ];
+  // Escape user-entered content before placing it in the HTML email.
+  const rowHtml = inlineStyles(emailRow);
+  let rows = "";
+  const bodyLines = ["EcoCycle", title, "", greeting, message, ""];
+  for (const [key, value] of fields) {
+    if (!value) continue;
+    const rowValues = { key: escapeHtml(key), value: escapeHtml(value) };
+    rows += rowHtml.replace(/\{\{(\w+)\}\}/g, (match, field) => rowValues[field]);
+    bodyLines.push(`${key}: ${value}`);
+  }
+  bodyLines.push("", "Open EcoCycle for details.");
+  // Fill the HTML placeholders with email content after applying the styles.
+  const values = { title, label, greeting: escapeHtml(greeting), message, rows };
+  const html = inlineStyles(emailHtml).replace(/\{\{(\w+)\}\}/g, (match, field) => values[field]);
   return {
     subject: `EcoCycle | ${title}`,
-    body: ["EcoCycle", title, "", greeting, message, "", ...fields.map(([key, value]) => `${key}: ${value}`), "", "Open EcoCycle for details."].join("\n"),
-    html: `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title></head>
-<body style="margin:0;background:#f4f7f4;color:#1b2923;font-family:Arial,sans-serif;font-size:16px;line-height:1.5">
-<table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center" style="padding:16px">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#fff;border:1px solid #dce6df;text-align:left">
-    <tr><td style="padding:20px 24px;background:#226345;color:#fff;font-size:23px"><strong>EcoCycle</strong></td></tr>
-    <tr><td style="padding:24px">
-      <p style="margin:0;color:#226345;font-size:14px;font-weight:bold">${label}</p>
-      <h1 style="margin:6px 0 16px;font-size:26px;line-height:1.25">${title}</h1>
-      <p style="margin:0 0 8px">${escapeHtml(greeting)}</p>
-      <p style="margin:0 0 20px">${message}</p>
-      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f4f7f4;word-break:break-word">${rows}</table>
-      <p style="margin:20px 0 0;color:#52665c">Open EcoCycle for details.</p>
-    </td></tr>
-  </table>
-</td></tr></table>
-</body></html>`,
+    body: bodyLines.join("\n"),
+    html,
   };
 }

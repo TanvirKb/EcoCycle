@@ -23,8 +23,14 @@ function fixture() {
   ];
   const cursor = (rows = []) => ({ sort() { return this; }, toArray: async () => rows });
   const db = { collection: (name) => ({
-    findOne: async (query) => name === "pickups" && matches(record, query) ? record : null,
-    find: (query) => cursor(name === "reviews" ? reviews.filter((review) => matches(review, query)) : []),
+    findOne: async (query) => {
+      if (name === "pickups" && matches(record, query)) return record;
+      return null;
+    },
+    find: (query) => {
+      if (name === "reviews") return cursor(reviews.filter((review) => matches(review, query)));
+      return cursor([]);
+    },
     insertOne: async (review) => {
       assert.equal(name, "reviews");
       if (reviews.some(({ _id }) => _id === review._id)) throw Object.assign(new Error("Duplicate key"), { code: 11000 });
@@ -46,14 +52,26 @@ function fixture() {
       const project = (row, { $project }) => Object.fromEntries(
         Object.entries(row).filter(([key]) => key === "_id" || $project[key])
       );
-      return cursor(users.filter((user) => matches(user, filter.$match)).map((user) => {
+      const collectors = [];
+      for (const user of users) {
+        if (!matches(user, filter.$match)) continue;
         const rows = reviews.filter(({ collectorId }) => collectorId === user._id);
-        return {
+        let rating = null;
+        let total = 0;
+        for (const review of rows) total += review.rating;
+        if (rows.length) rating = { average: total / rows.length, count: rows.length };
+        rows.sort((left, right) => right.createdAt - left.createdAt);
+        const latestReviews = [];
+        for (const row of rows.slice(0, $limit)) {
+          latestReviews.push(project(row, projection));
+        }
+        collectors.push({
           ...project(user, fields),
-          rating: rows.length ? { average: rows.reduce((sum, { rating }) => sum + rating, 0) / rows.length, count: rows.length } : null,
-          reviews: rows.sort((left, right) => right.createdAt - left.createdAt).slice(0, $limit).map((row) => project(row, projection)),
-        };
-      }));
+          rating,
+          reviews: latestReviews,
+        });
+      }
+      return cursor(collectors);
     },
   }) };
   const submit = (user = customer, data = input) => createReview(db, user, reviewSchema.parse(data));
@@ -91,10 +109,14 @@ test("ratings must be whole stars from one to five and comments must be short", 
 
 test("the collector profile and directory count every review and display the latest ten", async () => {
   const { db, reviews } = fixture();
-  reviews.push(...Array.from({ length: 12 }, (_, index) => ({
-    _id: `review-${index}`, collectorId: collector._id, customerId: customer._id, name: "Customer",
-    rating: index < 2 ? 1 : 4, comment: "Review", createdAt: new Date(index * 1000),
-  })));
+  for (let index = 0; index < 12; index++) {
+    let rating = 4;
+    if (index < 2) rating = 1;
+    reviews.push({
+      _id: `review-${index}`, collectorId: collector._id, customerId: customer._id, name: "Customer",
+      rating, comment: "Review", createdAt: new Date(index * 1000),
+    });
+  }
   reviews.push({ ...reviews[0], collectorId: "other-collector", rating: 5 });
   const { collectors } = await dashboard(db, customer);
   assert.equal(collectors.length, 2);

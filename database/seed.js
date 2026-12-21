@@ -49,7 +49,9 @@ async function seed() {
     return;
   }
 
-  const { ADMIN_EMAIL: email, ADMIN_PASSWORD: password, ADMIN_NAME: name } = settings.data;
+  const email = settings.data.ADMIN_EMAIL;
+  const password = settings.data.ADMIN_PASSWORD;
+  const name = settings.data.ADMIN_NAME;
   let connection;
   try {
     connection = await database();
@@ -62,6 +64,7 @@ async function seed() {
       return;
     }
     if (!account) {
+      // Only create the administrator if the email does not already exist.
       await users.insertOne({
         _id: randomUUID(), email, name, role: "admin", status: "active",
         passwordHash: await hashPassword(password), createdAt: new Date(),

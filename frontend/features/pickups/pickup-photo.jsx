@@ -6,6 +6,7 @@ import { api, Field, isValidImageFile, readImage } from "../../shared/ui.jsx";
 
 // Member 4 (Module 2) - Gemini waste image scan
 // Read the uploaded image and request a suggestion from Gemini.
+// This hook keeps the photo and scan result in the pickup form while the customer reviews it.
 export function usePickupPhoto() {
   const photoInput = useRef(null);
   const [image, setImage] = useState(null);
@@ -46,7 +47,8 @@ export function usePickupPhoto() {
     setAnalysis(null);
     setImageError("");
     try {
-      setAnalysis(await api("waste-suggestion", "POST", { image }));
+      const result = await api("waste-suggestion", "POST", { image });
+      setAnalysis(result);
     } catch (failure) {
       setImageError(`${failure.message} You can select a category manually.`);
     } finally {
@@ -72,12 +74,20 @@ export function usePickupPhoto() {
 export function PickupPhoto({ photo, categories, onSelectCategory }) {
   const { photoInput, image, analysis, scanning, reading, imageError, changeImage, scan, removePhoto } = photo;
   const suggestion = categories.find(({ _id }) => _id === analysis?.suggestion?._id);
+  const visiblePercentages = [];
+  if (analysis?.percentages) {
+    for (const item of analysis.percentages) {
+      if (item.percentage > 0) visiblePercentages.push(item);
+    }
+  }
+  let scanLabel = "Suggest waste category";
+  if (scanning) scanLabel = "Analyzing…";
   return <div className="upload-box full">
     <div className="row"><Camera size={20} /><strong>Waste photo (optional)</strong></div>
     <Field label="Upload JPEG or PNG, up to 2 MB"><input ref={photoInput} type="file" accept="image/jpeg,image/png" disabled={reading || scanning} onChange={changeImage} /></Field>
     {image && <div className="row">
       <button className="button small" type="button" disabled={scanning} onClick={scan}>
-        <ScanLine size={17} /> {scanning ? "Analyzing…" : "Suggest waste category"}
+        <ScanLine size={17} /> {scanLabel}
       </button>
       <button className="button small" type="button" disabled={scanning} onClick={removePhoto}>Remove photo</button>
     </div>}
@@ -88,8 +98,8 @@ export function PickupPhoto({ photo, categories, onSelectCategory }) {
         <p>{analysis.explanation}</p>
         {analysis.percentages && <div className="stack">
           <small>Approximate share of visible waste</small>
-          {analysis.percentages.filter(({ percentage }) => percentage > 0).map(({ name, percentage }) => <div className="row between" key={name}>
-            <span>{name}</span><strong>{percentage}%</strong>
+          {visiblePercentages.map((item) => <div className="row between" key={item.name}>
+            <span>{item.name}</span><strong>{item.percentage}%</strong>
           </div>)}
         </div>}
         {!suggestion && <p>Choose the waste category manually.</p>}

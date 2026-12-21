@@ -11,7 +11,14 @@ const samples = [
   ["Metal", '<rect x="34" y="24" width="60" height="84" rx="12" fill="#8795a1"/><ellipse cx="64" cy="26" rx="28" ry="9" fill="#cad2d7"/><path d="M43 49v41" stroke="#dce8ed" stroke-width="4"/>'],
   ["Electronic Waste", '<rect x="17" y="24" width="94" height="80" rx="4" fill="#26754e"/><path d="M24 41h22v34h60M30 89h21V53h53" fill="none" stroke="#dfba5a" stroke-width="4"/><rect x="45" y="45" width="38" height="38" fill="#222"/>'],
 ];
-const categories = samples.map(([name], index) => ({ _id: String(index + 1), name }));
+const categories = [];
+const percentageNames = [];
+for (let index = 0; index < samples.length; index++) {
+  const name = samples[index][0];
+  categories.push({ _id: String(index + 1), name });
+  percentageNames.push(name);
+}
+percentageNames.push("Other or unclear");
 
 async function sampleImage(shape, format = "png") {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128">
@@ -23,7 +30,8 @@ async function sampleImage(shape, format = "png") {
 
 function configureGemini(t) {
   const env = { GEMINI_API_KEY: "fixture-key", GEMINI_MODEL: "fixture-model" };
-  const previous = Object.fromEntries(Object.keys(env).map((name) => [name, process.env[name]]));
+  const previous = {};
+  for (const name of Object.keys(env)) previous[name] = process.env[name];
   t.after(() => {
     for (const [name, value] of Object.entries(previous)) {
       if (value === undefined) delete process.env[name];
@@ -33,16 +41,23 @@ function configureGemini(t) {
   Object.assign(process.env, env);
 }
 
-const percentageNames = [...samples.map(([name]) => name), "Other or unclear"];
-const prediction = (category, explanation, shares) => Response.json({ candidates: [{
-  finishReason: "STOP",
-  content: { parts: [{ thought: true, text: "Internal thought" }, { text: JSON.stringify({
-    percentages: Object.fromEntries(percentageNames.map((name) => [
-      name, shares ? shares[name] ?? 0 : name === (category || "Other or unclear") ? 100 : 0,
-    ])),
-    explanation,
-  }) }] },
-}] });
+function categoryPercentage(name, category, shares) {
+  if (shares) return shares[name] ?? 0;
+  if (name === (category || "Other or unclear")) return 100;
+  return 0;
+}
+
+function prediction(category, explanation, shares) {
+  const percentages = {};
+  for (const name of percentageNames) {
+    percentages[name] = categoryPercentage(name, category, shares);
+  }
+  const result = JSON.stringify({ percentages, explanation });
+  return Response.json({ candidates: [{
+    finishReason: "STOP",
+    content: { parts: [{ thought: true, text: "Internal thought" }, { text: result }] },
+  }] });
+}
 
 test("Gemini receives decoded images and returns an explanation for each of the five categories", async (t) => {
   configureGemini(t);
@@ -64,7 +79,9 @@ test("Gemini receives decoded images and returns an explanation for each of the 
   const activeCategories = [...categories, { _id: "organic", name: "Organic Waste" }];
   for (const [index, [name, shape]] of samples.entries()) {
     expected = name;
-    const image = await sampleImage(shape, index % 2 ? "jpeg" : "png");
+    let format = "png";
+    if (index % 2) format = "jpeg";
+    const image = await sampleImage(shape, format);
     const result = await identifyWaste(image, activeCategories);
     assert.deepEqual(result.suggestion, categories[index]);
     assert.deepEqual(result.percentages[0], { name, percentage: 100 });

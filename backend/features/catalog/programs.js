@@ -29,7 +29,9 @@ export async function saveProgram(db, user, type, data, programId = null) {
   requireRole(user, "admin");
   const collection = db.collection(type);
   if (type === "categories" && "name" in data) {
-    data = { ...data, nameKey: data.name.toLowerCase(), pointsPerKg: data.recyclable ? data.pointsPerKg : 0 };
+    // nameKey makes duplicate category names case-insensitive.
+    data = { ...data, nameKey: data.name.toLowerCase() };
+    if (!data.recyclable) data.pointsPerKg = 0;
   }
   if (type === "campaigns") {
     const category = await db.collection("categories").findOne({ _id: data.categoryId }, { projection: { name: 1 } });
@@ -40,6 +42,7 @@ export async function saveProgram(db, user, type, data, programId = null) {
     }
     data = { ...data, categoryName: category.name };
   }
+  // Create a new item when there is no ID. Otherwise update the existing item.
   const updatedAt = new Date();
   if (!programId) {
     const _id = randomUUID();

@@ -534,6 +534,8 @@ svg { flex-shrink: 0; }
   object-fit: cover;
   border-radius: 12px;
 }
+.campaign-thumbnail { max-width: 180px; }
+.upload-error { white-space: pre-line; }
 .program-card .button { justify-self: start; }
 .rating { color: #835c12; font-weight: 620; }
 .points-pill {
@@ -557,14 +559,24 @@ svg { flex-shrink: 0; }
 .editor-box { margin-bottom: 1rem; background: var(--canvas); }
 .chart-list { display: grid; gap: .85rem; }
 .bar-track {
+  display: block;
+  width: 100%;
   height: .65rem;
+  border: 0;
   border-radius: 1rem;
   background: #e7f0e9;
   margin-top: .32rem;
+  appearance: none;
 }
-.bar-track span {
-  display: block;
-  height: 100%;
+.bar-track::-webkit-progress-bar {
+  border-radius: inherit;
+  background: #e7f0e9;
+}
+.bar-track::-webkit-progress-value {
+  border-radius: inherit;
+  background: #3e8761;
+}
+.bar-track::-moz-progress-bar {
   border-radius: inherit;
   background: #3e8761;
 }

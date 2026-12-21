@@ -16,11 +16,18 @@ function fixture(points) {
   let failWrite = false;
   const cursor = (rows = []) => ({ sort() { return this; }, toArray: async () => structuredClone(rows) });
   const db = { collection: (name) => ({
-    find: (filter) => cursor(name === "ledger" ? entries.filter((row) => matches(row, filter)).sort((a, b) => a.createdAt - b.createdAt) : []),
+    find: (filter) => {
+      if (name === "ledger") return cursor(entries.filter((row) => matches(row, filter)).sort((a, b) => a.createdAt - b.createdAt));
+      return cursor([]);
+    },
     aggregate: () => cursor(),
-    findOne: async (filter) => name === "rewards"
-      ? (matches(configuredReward, filter) ? configuredReward : null)
-      : entries.find((row) => matches(row, filter)),
+    findOne: async (filter) => {
+      if (name === "rewards") {
+        if (matches(configuredReward, filter)) return configuredReward;
+        return null;
+      }
+      return entries.find((row) => matches(row, filter));
+    },
     findOneAndUpdate: async ({ points: { $gte }, ...filter }, { $inc }) => {
       assert.equal(name, "users");
       if (!matches(account, filter) || account.points < $gte) return null;

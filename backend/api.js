@@ -23,9 +23,12 @@ import { availabilitySchema, verifyCollector, verifySchema } from "./features/co
 import { report } from "./features/reports/reports.js";
 import { coordinates, id } from "./shared/scheduling.js";
 
-const json = (data, status = 200) => NextResponse.json(data, {
-  status, headers: { "Cache-Control": "private, no-store" },
-});
+// Send a JSON response without sharing private account data through a cache.
+function json(data, status = 200) {
+  return NextResponse.json(data, {
+    status, headers: { "Cache-Control": "private, no-store" },
+  });
+}
 const programSchemas = { categories: categorySchema, campaigns: campaignSchema, rewards: rewardSchema };
 
 function checkedId(value) {
@@ -59,12 +62,20 @@ export async function handle(request, context) {
     const connection = await database();
     const { db } = connection;
     if (path.length === 1 && method === "POST" && ["register", "login"].includes(section)) {
-      const user = section === "register"
-        ? await register(db, await readBody(request, registrationSchema))
-        : await login(db, await readBody(request, loginSchema));
+      let user;
+      let status = 200;
+      if (section === "register") {
+        const registration = await readBody(request, registrationSchema);
+        user = await register(db, registration);
+        status = 201;
+      } else {
+        const credentials = await readBody(request, loginSchema);
+        user = await login(db, credentials);
+      }
+      // Each browser gets its own session cookie.
       if (token) await logout(db, token);
       const session = await issueSession(db, user);
-      const response = json({ user: publicUser(user) }, section === "register" ? 201 : 200);
+      const response = json({ user: publicUser(user) }, status);
       response.cookies.set(sessionCookie, session.token, { ...cookieOptions, maxAge: session.maxAge });
       return response;
     }
@@ -75,9 +86,13 @@ export async function handle(request, context) {
       return response;
     }
     const user = await currentUser(db, token);
-    if (section === "session" && path.length === 1 && method === "GET") return json({ user: user ? publicUser(user) : null });
+    if (section === "session" && path.length === 1 && method === "GET") {
+      if (user) return json({ user: publicUser(user) });
+      return json({ user: null });
+    }
     requireCondition(user, 401, "Sign in to continue.");
 
+    // /api/section, /api/section/id and /api/section/id/action use the same entry point.
     let response;
     if (path.length === 1) {
       response = await handleTopLevelRequest(request, connection, user, section);
@@ -94,9 +109,11 @@ export async function handle(request, context) {
     if (error.code === 11000 && error.keyPattern?.nameKey) {
       return json({ error: "A waste category with this name already exists." }, 409);
     }
-    if (error.code === 11000) return json({
-      error: error.keyPattern?.collectorId ? "The collector already has a pickup at that time." : "This email or name is already in use.",
-    }, 409);
+    if (error.code === 11000) {
+      let message = "This email or name is already in use.";
+      if (error.keyPattern?.collectorId) message = "The collector already has a pickup at that time.";
+      return json({ error: message }, 409);
+    }
     const databaseError = databaseErrorMessage(error);
     if (databaseError) return json({ error: databaseError }, 503);
     console.error("EcoCycle request failed", { name: error.name, code: error.code });
@@ -132,6 +149,7 @@ async function handleTopLevelRequest(request, connection, user, section) {
   }
   if (method !== "POST") return;
 
+  // Member 4 (Module 1) - Upload an image to the campaign library
   if (section === "campaign-images") {
     requireRole(user, "admin");
     const data = await readBody(request, z.object({ name: z.string().trim().min(1).max(120), image: imageSchema }));
@@ -180,7 +198,8 @@ async function updateResource(request, connection, user, section, item) {
   const itemId = checkedId(item);
   // Shared by Members 1, 2 and 3 - Update pickup
   if (section === "pickups") {
-    const result = await updatePickup(connection, user, itemId, await readBody(request, actionSchema));
+    const action = await readBody(request, actionSchema);
+    const result = await updatePickup(connection, user, itemId, action);
     scheduleEmailDelivery(db, itemId);
     return json(result);
   }
@@ -191,11 +210,15 @@ async function updateResource(request, connection, user, section, item) {
   }
   // Member 1 (Module 3) - Complaints
   if (section === "complaints") {
-    return json(await respondToComplaint(db, user, itemId, await readBody(request, complaintResponseSchema)));
+    const data = await readBody(request, complaintResponseSchema);
+    const result = await respondToComplaint(db, user, itemId, data);
+    return json(result);
   }
   if (Object.hasOwn(programSchemas, section)) {
-    const schema = section === "categories" ? categoryUpdateSchema : programSchemas[section];
-    return json(await saveProgram(db, user, section, await readBody(request, schema), itemId));
+    let schema = programSchemas[section];
+    if (section === "categories") schema = categoryUpdateSchema;
+    const data = await readBody(request, schema);
+    return json(await saveProgram(db, user, section, data, itemId));
   }
 }
 
@@ -213,14 +236,22 @@ async function handleResourceAction(request, connection, user, section, item, su
   }
   // Member 3 (Module 3) - Redeem rewards
   if (section === "rewards" && subroute === "redeem" && method === "POST") {
-    return json(await redeemReward(connection, user, checkedId(item), await readBody(request, redemptionSchema)));
+    const rewardId = checkedId(item);
+    const data = await readBody(request, redemptionSchema);
+    return json(await redeemReward(connection, user, rewardId, data));
   }
 }
 
 // Start sending queued emails after the response.
 function scheduleEmailDelivery(db, pickupId) {
   if (emailConfigured()) {
-    after(() => dispatchEmails(db, 3, { pickupId }).catch(() => console.error("EcoCycle email dispatch failed")));
+    after(async () => {
+      try {
+        await dispatchEmails(db, 3, { pickupId });
+      } catch {
+        console.error("EcoCycle email dispatch failed");
+      }
+    });
   }
 }
 

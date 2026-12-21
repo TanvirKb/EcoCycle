@@ -11,6 +11,7 @@ export function requireCondition(condition, status, message) {
 }
 
 export function requireRole(user, ...roles) {
+  // The feature passes the roles that are allowed to perform this action.
   requireCondition(roles.includes(user.role), 403, "This action is unavailable for your role.");
 }
 
@@ -27,7 +28,13 @@ export async function readBody(request, schema) {
   const result = schema.safeParse(body);
   if (!result.success) {
     const issue = result.error.issues[0];
-    throw new HttpError(400, [issue.path.join("."), issue.message].filter(Boolean).join(" · "));
+    const fieldName = issue.path.join(".");
+    let message = issue.message;
+    if (fieldName) {
+      message = fieldName;
+      if (issue.message) message += " · " + issue.message;
+    }
+    throw new HttpError(400, message);
   }
   return result.data;
 }

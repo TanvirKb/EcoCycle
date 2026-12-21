@@ -18,7 +18,8 @@ test("different browser sessions stay signed in independently", async () => {
       insertOne: async (entry) => sessions.set(entry._id, entry),
       findOne: async ({ _id, expiresAt }) => {
         const entry = sessions.get(_id);
-        return entry && entry.expiresAt > expiresAt.$gt ? entry : null;
+        if (entry && entry.expiresAt > expiresAt.$gt) return entry;
+        return null;
       },
       deleteOne: async ({ _id }) => sessions.delete(_id),
     };

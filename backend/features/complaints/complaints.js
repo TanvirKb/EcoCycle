@@ -16,7 +16,8 @@ export const complaintResponseSchema = z.object({
 
 export function listComplaints(db, user) {
   requireRole(user, "customer", "admin");
-  const filter = user.role === "customer" ? { customerId: user._id } : {};
+  const filter = {};
+  if (user.role === "customer") filter.customerId = user._id;
   return db.collection("complaints").find(filter).sort({ createdAt: -1 }).toArray();
 }
 
@@ -39,11 +40,17 @@ export async function respondToComplaint(db, user, complaintId, { status, respon
   // Save each status change or reply in the complaint history.
   const filter = { _id: complaintId };
   if (!response) filter.status = { $ne: status };
+  // $set changes the current status; $push keeps the old replies in the history.
+  const historyEntry = { text: response, status, at, author: user.name };
   const { matchedCount } = await complaints.updateOne(filter, {
-    $set: { status, updatedAt: at }, $push: { responses: { text: response, status, at, author: user.name } },
+    $set: { status, updatedAt: at }, $push: { responses: historyEntry },
   });
   if (!matchedCount) {
-    const existing = !response && await complaints.findOne({ _id: complaintId }, { projection: { _id: 1 } });
+    // A missing match can mean the complaint is missing, or the status was unchanged.
+    let existing = false;
+    if (!response) {
+      existing = await complaints.findOne({ _id: complaintId }, { projection: { _id: 1 } });
+    }
     requireCondition(existing, 404, "Complaint not found.");
     throw new HttpError(409, "Choose a different status or enter a response.");
   }

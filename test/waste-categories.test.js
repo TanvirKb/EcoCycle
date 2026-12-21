@@ -22,7 +22,9 @@ function fixture() {
     toArray: async () => rows,
     next: async () => ({ counts: [], waste: [], customers: [], collectors: [], ratings: [] }),
   });
-  const db = { collection: (name) => name === "categories" ? {
+  const db = { collection(name) {
+    if (name !== "categories") return { find: () => cursor(), aggregate: () => cursor() };
+    return {
     find: (query) => cursor(categories.filter((row) => matches(row, query))),
     findOne: async (query) => categories.find((row) => matches(row, query)),
     insertOne: async (row) => {
@@ -36,7 +38,8 @@ function fixture() {
       Object.assign(row, $set);
       return { matchedCount: 1 };
     },
-  } : { find: () => cursor(), aggregate: () => cursor() } };
+    };
+  } };
   const create = (data, user = admin) => saveProgram(db, user, "categories", categorySchema.parse(data));
   const edit = (id, data, user = admin) => saveProgram(db, user, "categories", categoryUpdateSchema.parse(data), id);
   return { db, categories, create, edit };

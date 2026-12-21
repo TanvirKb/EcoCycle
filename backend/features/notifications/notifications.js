@@ -26,29 +26,39 @@ export async function queuePickupEmails(db, pickup, event, version, session) {
       { $set: { state: "cancelled" } }, { session });
   }
   if (!emails.length) return;
-  await outbox.bulkWrite(emails.map(({ to, event, recipient, dueAt = new Date() }) => {
+  const operations = [];
+  for (const email of emails) {
+    const { to, event, recipient, dueAt = new Date() } = email;
     // Use a unique ID so the same event cannot queue the same email twice.
     const recipientKey = createHash("sha256").update(to.toLowerCase()).digest("hex");
     const _id = `${pickup._id}:${version}:${event}:${recipientKey}`;
-    return { updateOne: {
+    const message = pickupEmail(pickup, event, recipient);
+    operations.push({ updateOne: {
       filter: { _id },
       update: { $setOnInsert: {
         _id, pickupId: pickup._id, to, event, dueAt, scheduledAt: pickup.scheduledAt,
-        ...pickupEmail(pickup, event, recipient), state: "queued", attempts: 0,
+        ...message, state: "queued", attempts: 0,
       } },
       upsert: true,
-    } };
-  }), { session });
+    } });
+  }
+  // $setOnInsert saves a message only the first time its ID is used.
+  await outbox.bulkWrite(operations, { session });
 }
 
 function nextRetry(attempts, retryAfter) {
   const now = Date.now();
   const delay = 60000 * 2 ** attempts;
-  const providerTime = retryAfter && /^\d+$/.test(retryAfter)
-    ? now + Number(retryAfter) * 1000
-    : Date.parse(retryAfter);
+  // SendGrid may return a number of seconds or a date in the Retry-After header.
+  let providerTime;
+  if (retryAfter && /^\d+$/.test(retryAfter)) {
+    providerTime = now + Number(retryAfter) * 1000;
+  } else {
+    providerTime = Date.parse(retryAfter);
+  }
   const validTime = Number.isFinite(providerTime) && providerTime <= 8.64e15;
-  return new Date(Math.max(now + delay, validTime ? providerTime : 0));
+  if (!validTime) providerTime = 0;
+  return new Date(Math.max(now + delay, providerTime));
 }
 
 async function deliverClaim(outbox, job, claim) {
@@ -71,10 +81,14 @@ async function deliverClaim(outbox, job, claim) {
   const retry = attempts < 8 && (status === 429 || status >= 500);
   const failure = reason ?? `SendGrid HTTP ${status}`;
   console.warn("EcoCycle SendGrid rejected email", { notificationId: job._id, status, failure, attempts, retry });
-  await outbox.updateOne(claim, { $set: {
-    attempts, failure, state: retry ? "queued" : "failed",
-    ...(retry && { dueAt: nextRetry(attempts, retryAfter) }),
-  } });
+  const update = {
+    attempts, failure, state: "failed",
+  };
+  if (retry) {
+    update.state = "queued";
+    update.dueAt = nextRetry(attempts, retryAfter);
+  }
+  await outbox.updateOne(claim, { $set: update });
   return false;
 }
 
@@ -86,11 +100,14 @@ export async function dispatchEmails(db, maxJobs = 5, { pickupId } = {}) {
   const expired = await outbox.updateMany({ state: "sending", leaseUntil: { $lte: now } },
     { $set: { state: "uncertain", failure: "expired lease" } });
   if (expired.modifiedCount) console.warn("EcoCycle email delivery uncertain", { count: expired.modifiedCount, reason: "expired lease" });
-  const ready = { state: "queued", dueAt: { $lte: now }, ...(pickupId && { pickupId }) };
-  const sort = { dueAt: pickupId ? -1 : 1 };
+  const ready = { state: "queued", dueAt: { $lte: now } };
+  if (pickupId) ready.pickupId = pickupId;
+  const sort = { dueAt: 1 };
+  if (pickupId) sort.dueAt = -1;
   let sent = 0;
   for (let index = 0; index < maxJobs; index++) {
     const lease = randomUUID();
+    // Claim one email atomically so two workers cannot send the same message.
     const job = await outbox.findOneAndUpdate(ready, {
       $set: { state: "sending", lease, leaseUntil: new Date(Date.now() + 90000) },
     }, { sort, returnDocument: "after" });

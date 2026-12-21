@@ -66,6 +66,7 @@ export default function Workspace() {
   if (data && trackingComplaints) trackedField = "complaints";
   if (data && trackingPickups) trackedField = "pickups";
 
+  // Check the browser's login cookie when the app first opens.
   useEffect(() => {
     let mounted = true;
 
@@ -84,6 +85,7 @@ export default function Workspace() {
     return () => { mounted = false; };
   }, []);
 
+  // Load the current user's dashboard after login.
   useEffect(() => {
     if (!userId) return;
     let mounted = true;
@@ -114,7 +116,9 @@ export default function Workspace() {
       const version = requestVersion.current;
       pending = true;
       try {
-        const result = await api(trackedField === "complaints" ? "complaints" : "dashboard");
+        let path = "dashboard";
+        if (trackedField === "complaints") path = "complaints";
+        const result = await api(path);
         if (!active || version !== requestVersion.current) return;
         setData((current) => {
           if (current?.user?._id !== userId) return current;
@@ -150,7 +154,11 @@ export default function Workspace() {
 
   // Member 2 (Module 1) - Open the saved schedule after a successful update.
   function showSavedAvailability(availability) {
-    setData((current) => current && { ...current, user: { ...current.user, availability } });
+    setData((current) => {
+      if (!current) return current;
+      const updatedUser = { ...current.user, availability };
+      return { ...current, user: updatedUser };
+    });
     go("availability-saved");
   }
 
@@ -188,6 +196,7 @@ export default function Workspace() {
       return null;
     }
 
+    // The save has succeeded even if refreshing the list later fails.
     try {
       await refresh();
       if (message) setNotice({ text: message });
@@ -214,8 +223,13 @@ export default function Workspace() {
     }
   }
 
+  function onAuth(account) {
+    setNotice(null);
+    setUser(account);
+  }
+
   if (loading) return <main className="loading-screen"><Brand /><LoaderCircle className="spin" aria-label="Opening EcoCycle" /></main>;
-  if (!user) return <AuthScreen onAuth={(account) => { setNotice(null); setUser(account); }} />;
+  if (!user) return <AuthScreen onAuth={onAuth} />;
   const account = data?.user || user;
   const admin = account.role === "admin";
   const customer = account.role === "customer";
@@ -254,17 +268,46 @@ export default function Workspace() {
     }
   }
 
+  let sidebarClass = "sidebar";
+  if (sidebar) sidebarClass = "sidebar open";
+  let refreshClass;
+  if (refreshing) refreshClass = "spin";
+  let noticeClass = "toast";
+  let noticeRole = "status";
+  if (notice?.error) {
+    noticeClass = "toast error";
+    noticeRole = "alert";
+  }
+
+  let content = renderScreen();
+  if (!content) {
+    if (notice?.error) {
+      content = <button className="button" disabled={refreshing} onClick={reloadDashboard}>Retry dashboard</button>;
+    } else {
+      content = <p className="row muted"><LoaderCircle className="spin" size={19} /> Loading dashboard…</p>;
+    }
+  }
+  // Build the menu buttons from the current user's allowed pages.
+  const menuButtons = [];
+  for (const route of menus[account.role]) {
+    const [label, Icon] = routes[route];
+    const selected = screen === route || (route === "availability" && screen === "availability-saved");
+    let linkClass = "nav-link";
+    let selectedPage;
+    if (selected) {
+      linkClass = "nav-link selected";
+      selectedPage = "page";
+    }
+    menuButtons.push(
+      <button key={route} className={linkClass} aria-current={selectedPage} onClick={() => go(route)}>
+        <Icon size={19} /> {label}
+      </button>
+    );
+  }
   return <div className="shell">
-    <aside className={sidebar ? "sidebar open" : "sidebar"}>
+    <aside className={sidebarClass}>
       <div className="row between"><Brand /><button className="button icon mobile-only" aria-label="Close menu" onClick={() => setSidebar(false)}><X size={21} /></button></div>
-      <nav aria-label="Dashboard">
-        {menus[account.role].map((route) => {
-          const [label, Icon] = routes[route];
-          const selected = screen === route || (route === "availability" && screen === "availability-saved");
-          return <button key={route} className={selected ? "nav-link selected" : "nav-link"} aria-current={selected ? "page" : undefined}
-            onClick={() => go(route)}><Icon size={19} /> {label}</button>;
-        })}
-      </nav>
+      <nav aria-label="Dashboard">{menuButtons}</nav>
       <div className="user-area">
         <div className="row"><div className="avatar">{account.name.slice(0, 1).toUpperCase()}</div>
           <div><strong>{account.name}</strong><p>{roles[account.role]}</p></div></div>
@@ -278,17 +321,15 @@ export default function Workspace() {
           <h1>{routes[screen][0]}</h1></div>
         <div className="row">
           {data && <button className="button icon" type="button" aria-label="Refresh dashboard" title="Refresh dashboard" disabled={refreshing}
-            onClick={reloadDashboard}><RefreshCw size={18} className={refreshing ? "spin" : undefined} /></button>}
+            onClick={reloadDashboard}><RefreshCw size={18} className={refreshClass} /></button>}
           {customer && !["home", "request"].includes(screen) && <button className="button primary top-cta" onClick={() => onNew()}><Plus size={18} /> Request pickup</button>}
         </div>
       </header>
       <main className="dashboard-content">
-        {renderScreen() || (notice?.error
-          ? <button className="button" disabled={refreshing} onClick={reloadDashboard}>Retry dashboard</button>
-          : <p className="row muted"><LoaderCircle className="spin" size={19} /> Loading dashboard…</p>)}
+        {content}
       </main>
     </div>
-    {notice && <div className={`toast ${notice.error ? "error" : ""}`} role={notice.error ? "alert" : "status"}>
+    {notice && <div className={noticeClass} role={noticeRole}>
       <span>{notice.text}</span><button className="button small icon" aria-label="Dismiss message" onClick={() => setNotice(null)}><X size={17} /></button>
     </div>}
   </div>;

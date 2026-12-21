@@ -48,13 +48,17 @@ export default function RoutePlanner({ pickup }) {
     // Show a different message if location permission fails.
     let locating = request.current;
     try {
-      const origin = request.current ? await locate() : request.origin;
+      let origin = request.origin;
+      if (request.current) origin = await locate();
       locating = false;
-      setRoute(await api(`pickups/${pickup._id}/route`, "POST", { origin }));
+      const result = await api(`pickups/${pickup._id}/route`, "POST", { origin });
+      setRoute(result);
     } catch (failure) {
-      setError(locating
-        ? `${failure.message} You can choose a starting point on the map or enter an address or coordinates.`
-        : failure.message);
+      if (locating) {
+        setError(`${failure.message} You can choose a starting point on the map or enter an address or coordinates.`);
+      } else {
+        setError(failure.message);
+      }
     } finally {
       setBusy(false);
     }
@@ -90,11 +94,16 @@ export default function RoutePlanner({ pickup }) {
     load({ origin });
   }
 
+  let selectOrigin;
+  if (choosingMapOrigin && !busy) selectOrigin = selectMapOrigin;
+  let mapMessage = "Click the map above to place a blue starting pin. The green marker is the pickup point.";
+  if (mapOrigin) mapMessage = `Starting point · ${mapOrigin.lat}, ${mapOrigin.lng}. Click the map again to change it.`;
+
   return <div className="card-subsection stack">
     <h4>Driving route</h4>
-    {hasDestination ? <>
+    {hasDestination && <>
       <PickupMap point={pickup.point} routePath={route?.path} origin={displayedOrigin}
-        onSelectOrigin={choosingMapOrigin && !busy ? selectMapOrigin : undefined} />
+        onSelectOrigin={selectOrigin} />
       <form className="stack" onSubmit={submitOrigin}>
         <div className="row">
           <Field label="Starting point">
@@ -104,16 +113,14 @@ export default function RoutePlanner({ pickup }) {
               <option value="coordinates">Coordinates</option>
             </Select>
           </Field>
-          {originType === "address"
-            ? <Field label="Starting address"><input name="origin" required minLength={5} maxLength={240} /></Field>
-            : originType === "coordinates" && <>
+          {originType === "address" && <Field label="Starting address"><input name="origin" required minLength={5} maxLength={240} /></Field>}
+          {originType === "coordinates" && <>
               <Field label="Starting latitude"><input name="latitude" type="number" required min="-90" max="90" step="any" /></Field>
               <Field label="Starting longitude"><input name="longitude" type="number" required min="-180" max="180" step="any" /></Field>
             </>}
         </div>
         {choosingMapOrigin && <p role="status" className="muted">
-          {mapOrigin ? `Starting point · ${mapOrigin.lat}, ${mapOrigin.lng}. Click the map again to change it.`
-            : "Click the map above to place a blue starting pin. The green marker is the pickup point."}
+          {mapMessage}
         </p>}
         <div className="row">
           <button className="button small" disabled={busy}><Navigation size={16} /> Get route</button>
@@ -121,15 +128,16 @@ export default function RoutePlanner({ pickup }) {
           {lastRequest && <button type="button" className="button small" disabled={busy} onClick={() => load(lastRequest)}>Recalculate route</button>}
         </div>
       </form>
-    </> : <p className="message error" role="alert">This pickup has no valid location. Ask the dispatcher to verify the pickup point.</p>}
+    </>}
+    {!hasDestination && <p className="message error" role="alert">This pickup has no valid location. Ask the dispatcher to verify the pickup point.</p>}
     {busy && <p role="status" className="muted">Calculating route…</p>}
     {route && <>
       <p role="status">{(route.distanceMeters / 1000).toFixed(1)} km · {Math.ceil(route.durationSeconds / 60)} min by car</p>
       <p className="muted">Blue marker · route start. Green marker · pickup point.</p>
       {route.steps.length > 0 && <details open>
         <summary>Turn-by-turn directions</summary>
-        <ol className="route-steps">{route.steps.map(({ instruction, distanceMeters }, index) => <li key={index}>
-          {instruction}{distanceMeters > 0 && <span className="muted"> · {Math.round(distanceMeters)} m</span>}
+        <ol className="route-steps">{route.steps.map((step, index) => <li key={index}>
+          {step.instruction}{step.distanceMeters > 0 && <span className="muted"> · {Math.round(step.distanceMeters)} m</span>}
         </li>)}</ol>
       </details>}
       <p className="muted">Route by <a href="https://openrouteservice.org/" target="_blank" rel="noreferrer">OpenRouteService</a></p>

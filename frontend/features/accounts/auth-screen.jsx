@@ -12,6 +12,25 @@ export default function AuthScreen({ onAuth }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const registering = mode === "register";
+  // Start with the login settings, then change them for registration.
+  let loginClass = "selected";
+  let registerClass = "";
+  let heading = "Welcome back";
+  let description = "Sign in to open your EcoCycle dashboard.";
+  let passwordHint;
+  let passwordType = "current-password";
+  let passwordLength = 1;
+  let buttonText = "Sign in";
+  if (registering) {
+    loginClass = "";
+    registerClass = "selected";
+    heading = "Create your account";
+    description = "Choose how you’ll use EcoCycle.";
+    passwordHint = "At least 8 characters";
+    passwordType = "new-password";
+    passwordLength = 8;
+    buttonText = "Create account";
+  }
 
   function changeMode(nextMode) {
     setMode(nextMode);
@@ -23,7 +42,10 @@ export default function AuthScreen({ onAuth }) {
     setBusy(true);
     setError("");
     try {
-      const { user } = await api(mode, "POST", Object.fromEntries(new FormData(event.currentTarget)));
+      // mode is either "login" or "register", which matches the API URL.
+      const fields = new FormData(event.currentTarget);
+      const accountData = Object.fromEntries(fields);
+      const { user } = await api(mode, "POST", accountData);
       onAuth(user);
     } catch (failure) {
       setError(failure.message);
@@ -47,34 +69,43 @@ export default function AuthScreen({ onAuth }) {
     <section className="auth-access">
       <div className="auth-card">
         <div className="auth-tabs" aria-label="Account action">
-          <button type="button" className={registering ? "" : "selected"} onClick={() => changeMode("login")}>Sign in</button>
-          <button type="button" className={registering ? "selected" : ""} onClick={() => changeMode("register")}>Create account</button>
+          <button type="button" className={loginClass} onClick={() => changeMode("login")}>Sign in</button>
+          <button type="button" className={registerClass} onClick={() => changeMode("register")}>Create account</button>
         </div>
-        <h2>{registering ? "Create your account" : "Welcome back"}</h2>
-        <p className="muted">{registering ? "Choose how you’ll use EcoCycle." : "Sign in to open your EcoCycle dashboard."}</p>
+        <h2>{heading}</h2>
+        <p className="muted">{description}</p>
         <form onSubmit={submit} className="form-grid" key={mode}>
           {registering && <>
-            <Field label="Account type" full><Select name="role" value={role} onChange={(event) => setRole(event.target.value)}>
-              <option value="customer">Customer</option><option value="collector">Waste collector</option>
-            </Select></Field>
-            <Field label="Full name"><input name="name" autoComplete="name" required minLength={2} /></Field>
-            <Field label="Phone"><input name="phone" type="tel" autoComplete="tel" required /></Field>
+            <Field label="Account type" full>
+              <Select name="role" value={role} onChange={(event) => setRole(event.target.value)}>
+                <option value="customer">Customer</option>
+                <option value="collector">Waste collector</option>
+              </Select>
+            </Field>
+            <Field label="Full name">
+              <input name="name" autoComplete="name" required minLength={2} />
+            </Field>
+            <Field label="Phone">
+              <input name="phone" type="tel" autoComplete="tel" required />
+            </Field>
           </>}
-          <Field label="Email address" full><input name="email" type="email" required autoComplete="email" /></Field>
-          <Field label="Password" full hint={registering ? "At least 8 characters" : undefined}>
-            <input name="password" type="password" autoComplete={registering ? "new-password" : "current-password"} minLength={registering ? 8 : 1} maxLength={128} required />
+          <Field label="Email address" full>
+            <input name="email" type="email" required autoComplete="email" />
           </Field>
-          {registering && (role === "customer"
-            ? <Field label="Default pickup address" full><input name="address" autoComplete="street-address" minLength={5} required /></Field>
-            : <>
+          <Field label="Password" full hint={passwordHint}>
+            <input name="password" type="password" autoComplete={passwordType} minLength={passwordLength} maxLength={128} required />
+          </Field>
+          {registering && role === "customer" &&
+            <Field label="Default pickup address" full><input name="address" autoComplete="street-address" minLength={5} required /></Field>}
+          {registering && role !== "customer" && <>
               <Field label="Service area"><input name="serviceArea" minLength={2} required /></Field>
               <Field label="Vehicle information"><input name="vehicle" minLength={2} required /></Field>
               <Field label="Collector ID or permit number" full><input name="identification" minLength={3} required /></Field>
-            </>)}
+          </>}
           {error && <p role="alert" className="message error full">{error}</p>}
           <button className="button primary full" disabled={busy}>
             {busy && <LoaderCircle size={17} className="spin" />}
-            {registering ? "Create account" : "Sign in"}
+            {buttonText}
           </button>
         </form>
       </div>

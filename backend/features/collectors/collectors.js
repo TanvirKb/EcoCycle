@@ -14,11 +14,15 @@ export const availabilitySchema = z.object({
 
 // Check if the collector is available at the pickup's local time.
 export function isAvailable(availability, date) {
-  const { weekday, hour, minute } = Object.fromEntries(pickupTimeFormatter.formatToParts(date).map(({ type, value }) => [type, value]));
-  const local = `${hour}:${minute}`;
-  return availability.some(({ day, start, end }) => (
-    day === weekday && local >= start && local < end
-  ));
+  const parts = {};
+  for (const part of pickupTimeFormatter.formatToParts(date)) {
+    parts[part.type] = part.value;
+  }
+  const pickupTime = `${parts.hour}:${parts.minute}`;
+  // The end time is excluded, so a 09:00–10:00 window ends at 10:00.
+  return availability.some((window) =>
+    window.day === parts.weekday && pickupTime >= window.start && pickupTime < window.end
+  );
 }
 
 // Shared - Collector approval
@@ -27,9 +31,9 @@ export const verifySchema = z.object({ status: z.enum(["active", "rejected"]) })
 // Only admins can approve or reject pending applications.
 export async function verifyCollector(db, user, collectorId, status) {
   requireRole(user, "admin");
-  const { matchedCount } = await db.collection("users").updateOne({
+  const result = await db.collection("users").updateOne({
     _id: collectorId, role: "collector", status: "pending",
   }, { $set: { status, reviewedAt: new Date(), reviewedBy: user._id } });
-  requireCondition(matchedCount, 409, "This application is no longer pending.");
+  requireCondition(result.matchedCount, 409, "This application is no longer pending.");
   return { status };
 }

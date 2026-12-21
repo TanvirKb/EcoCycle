@@ -11,7 +11,9 @@ export const redemptionSchema = z.object({
 export async function redeemReward({ client, db }, user, rewardId, { requestId, expectedPoints }) {
   requireRole(user, "customer");
   const ledger = db.collection("ledger");
+  // The confirmation ID prevents the same reward from being redeemed twice.
   const _id = `redemption:${user._id}:${requestId}`;
+  // MongoDB rolls back both the balance and the ledger if either write fails.
   return client.withSession((session) => session.withTransaction(async () => {
     // If this reward was already redeemed with the same ID, return the saved result.
     const previous = await ledger.findOne({ _id, customerId: user._id }, { session });
@@ -22,7 +24,8 @@ export async function redeemReward({ client, db }, user, rewardId, { requestId, 
     }
     const reward = await db.collection("rewards").findOne({ _id: rewardId, active: true }, { session });
     requireCondition(reward, 404, "This reward is unavailable.");
-    requireCondition(rewardCost.safeParse(reward.points).success && reward.points === expectedPoints, 409,
+    const validCost = rewardCost.safeParse(reward.points).success;
+    requireCondition(validCost && reward.points === expectedPoints, 409,
       "The reward cost changed. Refresh and confirm the current cost.");
     // Check the balance, deduct points and save the history in one transaction.
     const result = await db.collection("users").findOneAndUpdate({

@@ -33,8 +33,10 @@ export async function reversePickupAddress({ lat, lng }) {
   const response = await serviceRequest(`${apiHost}/pelias/v1/reverse?${query}`, {}, routeService);
   const [match] = await readFeatures(response, "Address lookup returned an invalid response.");
   const label = match?.properties?.label;
-  const address = typeof label === "string" ? label.trim() : "";
-  return { address: address.length >= 5 && address.length <= 240 ? address : null };
+  if (typeof label !== "string") return { address: null };
+  const address = label.trim();
+  if (address.length >= 5 && address.length <= 240) return { address };
+  return { address: null };
 }
 
 // Member 2 (Module 2) - Collector routes using OpenRouteService
@@ -57,7 +59,10 @@ async function geocode(address, destination, key) {
 export async function computeRoute(origin, destination) {
   const key = process.env.OPENROUTESERVICE_API_KEY?.trim();
   requireCondition(key, 503, "OpenRouteService is not configured.");
-  const start = typeof origin === "string" ? await geocode(origin, destination, key) : toCoordinates(origin);
+  // Convert a typed address into coordinates. A selected map point already has coordinates.
+  let start;
+  if (typeof origin === "string") start = await geocode(origin, destination, key);
+  else start = toCoordinates(origin);
   const response = await serviceRequest(`${apiHost}/openrouteservice/v2/directions/driving-car/geojson`, jsonPost(
     { Authorization: key },
     { coordinates: [start, toCoordinates(destination)], instructions: true },
@@ -69,13 +74,29 @@ export async function computeRoute(origin, destination) {
   const path = route?.geometry?.coordinates;
   requireCondition(isNonnegativeNumber(summary?.distance) && isNonnegativeNumber(summary?.duration)
     && Array.isArray(path) && path.length >= 2 && path.every(isPosition), 502, "OpenRouteService returned an invalid route.");
+  // ORS splits a route into segments. Collect only steps that have usable directions.
+  const steps = [];
   const segments = route.properties.segments;
-  const steps = Array.isArray(segments) ? segments.flatMap((segment) => Array.isArray(segment?.steps) ? segment.steps : []) : [];
+  if (Array.isArray(segments)) {
+    for (const segment of segments) {
+      if (!Array.isArray(segment?.steps)) continue;
+      for (const step of segment.steps) {
+        if (typeof step?.instruction !== "string" || !step.instruction.trim()) continue;
+        let distanceMeters = 0;
+        if (isNonnegativeNumber(step.distance)) distanceMeters = step.distance;
+        steps.push({ instruction: step.instruction, distanceMeters });
+      }
+    }
+  }
+  // Leaflet uses latitude first, so reverse the order returned by OpenRouteService.
+  const mapPath = [];
+  for (const position of path) {
+    mapPath.push([position[1], position[0]]);
+  }
   return {
     distanceMeters: summary.distance,
     durationSeconds: summary.duration,
-    path: path.map(([longitude, latitude]) => [latitude, longitude]),
-    steps: steps.filter((step) => typeof step?.instruction === "string" && step.instruction.trim())
-      .map(({ instruction, distance }) => ({ instruction, distanceMeters: isNonnegativeNumber(distance) ? distance : 0 })),
+    path: mapPath,
+    steps,
   };
 }

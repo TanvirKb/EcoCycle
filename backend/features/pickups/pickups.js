@@ -38,10 +38,11 @@ export const routeSchema = z.object({
 
 // Shared - Pickup access
 // Customers see their requests, collectors see their jobs and admins see all pickups.
-const visibleTo = (user) => {
+function visibleTo(user) {
   if (user.role === "admin") return {};
-  return user.role === "customer" ? { customerId: user._id } : { collectorId: user._id };
-};
+  if (user.role === "customer") return { customerId: user._id };
+  return { collectorId: user._id };
+}
 const privatePickupFields = { customerEmail: 0, collectorEmail: 0, categoryRewardRule: 0, "history.actorId": 0 };
 
 export function listPickups(db, user) {
@@ -50,7 +51,8 @@ export function listPickups(db, user) {
 }
 
 export async function getPickup(db, user, pickupId, session) {
-  const pickup = await db.collection("pickups").findOne({ _id: pickupId, ...visibleTo(user) }, { session });
+  const filter = { _id: pickupId, ...visibleTo(user) };
+  const pickup = await db.collection("pickups").findOne(filter, { session });
   requireCondition(pickup, 404, "Pickup not found.");
   return pickup;
 }
@@ -58,7 +60,9 @@ export async function getPickup(db, user, pickupId, session) {
 // Member 4 (Module 3) - Waste categories and point rules
 function rewardRule(category) {
   const recyclable = category.recyclable === true;
-  return { recyclable, pointsPerKg: recyclable ? (category.pointsPerKg ?? 0) : 0 };
+  let pointsPerKg = 0;
+  if (recyclable) pointsPerKg = category.pointsPerKg ?? 0;
+  return { recyclable, pointsPerKg };
 }
 
 // Member 1 (Module 1) - Pickup requests
@@ -68,6 +72,7 @@ export async function createPickup({ client, db }, user, { image, ...data }) {
   const file = await validateImage(image);
   const _id = randomUUID();
   const now = new Date();
+  // A transaction saves everything together. If one write fails, MongoDB rolls back the other writes.
   await client.withSession((session) => session.withTransaction(async () => {
     const category = await db.collection("categories").findOne({ _id: data.categoryId, active: true }, { session });
     requireCondition(category, 400, "Choose an active waste category.");
@@ -75,6 +80,10 @@ export async function createPickup({ client, db }, user, { image, ...data }) {
     const campaigns = await db.collection("campaigns").find({
       categoryId: category._id, startsAt: { $lte: now }, endsAt: { $gt: now },
     }, { session }).toArray();
+    const savedCampaigns = [];
+    for (const campaign of campaigns) {
+      savedCampaigns.push({ _id: campaign._id, title: campaign.title, bonus: campaign.bonus });
+    }
     const pickup = {
       _id, ...data, categoryName: category.name, createdAt: now,
       // Save the points rate used when this pickup was booked.
@@ -82,7 +91,7 @@ export async function createPickup({ client, db }, user, { image, ...data }) {
       customerId: user._id, customerName: user.name, customerEmail: user.email,
       collectorId: null, collectorName: null, collectorEmail: null,
       hasImage: Boolean(file), status: "pending", reserved: false,
-      campaigns: campaigns.map(({ _id, title, bonus }) => ({ _id, title, bonus })),
+      campaigns: savedCampaigns,
       history: [{ status: "pending", event: "requested", actor: user.name, actorId: user._id, at: now }],
     };
     await db.collection("pickups").insertOne(pickup, { session });
@@ -113,6 +122,7 @@ export async function getPickupRoute(db, user, pickupId, origin) {
 }
 
 // Member 3 (Module 1) - Earn recycling points
+// Convert a decimal into whole units and decimal places, e.g. 0.29 becomes 29 and 2.
 function decimalWeight(quantity) {
   const [mantissa, exponent = "0"] = quantity.toString().split("e");
   const [whole, fraction = ""] = mantissa.split(".");
@@ -125,40 +135,68 @@ function decimalWeight(quantity) {
 function pointsForWeight(quantity, pointsPerKg) {
   // Use exact decimal arithmetic so rounding cannot award the wrong number of points.
   const { units, scale } = decimalWeight(quantity);
-  return Number(units * BigInt(pointsPerKg) / (10n ** BigInt(scale)));
+  const divisor = 10n ** BigInt(scale);
+  // BigInt division discards fractional points without floating-point rounding.
+  const points = units * BigInt(pointsPerKg) / divisor;
+  return Number(points);
 }
 
 // Member 2 (Module 3) - Collected waste records
 // Compare the total collected weight with the requested weight without rounding errors.
 function exceedsRequestedWeight(quantities, estimate) {
-  const weights = [estimate, ...quantities.map(({ quantity }) => quantity)].map(decimalWeight);
-  const scale = Math.max(...weights.map((weight) => weight.scale));
-  const [limit, ...collected] = weights.map((weight) => weight.units * 10n ** BigInt(scale - weight.scale));
-  return collected.reduce((sum, weight) => sum + weight, 0n) > limit;
+  const requested = decimalWeight(estimate);
+  const collected = [];
+  // Use the same number of decimal places for every weight before adding them.
+  let scale = requested.scale;
+  for (const entry of quantities) {
+    const weight = decimalWeight(entry.quantity);
+    collected.push(weight);
+    scale = Math.max(scale, weight.scale);
+  }
+  const limit = requested.units * 10n ** BigInt(scale - requested.scale);
+  let total = 0n;
+  for (const weight of collected) {
+    total += weight.units * 10n ** BigInt(scale - weight.scale);
+  }
+  return total > limit;
 }
 
 // Save actual weights and calculate the points for each category.
 async function collectionDetails(db, session, pickup, quantities, notes) {
-  const categoryIds = quantities.map(({ categoryId }) => categoryId);
+  const categoryIds = [];
+  for (const entry of quantities) {
+    categoryIds.push(entry.categoryId);
+  }
   requireCondition(new Set(categoryIds).size === categoryIds.length, 400, "Enter each waste category once.");
   requireCondition(Number.isFinite(pickup.estimate) && pickup.estimate > 0, 409, "This pickup has no valid requested weight.");
   requireCondition(!exceedsRequestedWeight(quantities, pickup.estimate), 400,
     `Total collected waste cannot exceed the requested ${pickup.estimate} kg.`);
   const categories = await db.collection("categories").find({ _id: { $in: categoryIds } }, { session }).toArray();
   requireCondition(categories.length === categoryIds.length, 400, "Choose valid waste categories.");
-  const categoriesById = new Map(categories.map((category) => [category._id, category]));
-  const entries = quantities.map(({ categoryId, quantity }) => {
+  // Store each category by its ID for quick lookup while recording quantities.
+  const categoriesById = new Map();
+  for (const category of categories) {
+    categoriesById.set(category._id, category);
+  }
+  const entries = [];
+  for (const { categoryId, quantity } of quantities) {
     const category = categoriesById.get(categoryId);
     const isRequestedCategory = categoryId === pickup.categoryId;
     const savedRule = isRequestedCategory && pickup.categoryRewardRule;
-    const { recyclable, pointsPerKg } = savedRule || rewardRule(category);
+    // The booked category keeps its old reward rate even if the admin changes it later.
+    const rule = savedRule || rewardRule(category);
+    const { recyclable, pointsPerKg } = rule;
     const rewardEligible = recyclable && Boolean(savedRule || category.active);
-    return {
-      categoryId, name: savedRule ? pickup.categoryName : category.name, quantity,
+    let name = category.name;
+    if (savedRule) name = pickup.categoryName;
+    let points = 0;
+    if (rewardEligible) points = pointsForWeight(quantity, pointsPerKg);
+    entries.push({
+      categoryId, name, quantity,
       recyclable, pointsPerKg, rewardEligible,
-      points: rewardEligible ? pointsForWeight(quantity, pointsPerKg) : 0,
-    };
-  });
+      points,
+    });
+  }
   return { entries, notes, recordedAt: new Date() };
 }
 
@@ -166,11 +204,25 @@ async function collectionDetails(db, session, pickup, quantities, notes) {
 // Add the earned points to the balance and save the points history.
 async function awardPoints(db, session, pickup) {
   // Use the saved eligibility rules for older records.
-  const eligible = pickup.collection.entries.some(({ categoryId, recyclable, rewardEligible }) =>
-    categoryId === pickup.categoryId && (rewardEligible ?? (recyclable !== false))
-  );
-  const campaignPoints = eligible ? pickup.campaigns.reduce((sum, { bonus }) => sum + bonus, 0) : 0;
-  const total = pickup.collection.entries.reduce((sum, { points }) => sum + points, campaignPoints);
+  const entries = pickup.collection.entries;
+  let eligible = false;
+  for (const entry of entries) {
+    const rewardEligible = entry.rewardEligible ?? (entry.recyclable !== false);
+    if (entry.categoryId === pickup.categoryId && rewardEligible) {
+      eligible = true;
+      break;
+    }
+  }
+  let campaignPoints = 0;
+  if (eligible) {
+    for (const campaign of pickup.campaigns) {
+      campaignPoints += campaign.bonus;
+    }
+  }
+  let total = campaignPoints;
+  for (const entry of entries) {
+    total += entry.points;
+  }
   if (!total) return 0;
   await db.collection("ledger").insertOne({
     _id: `pickup:${pickup._id}`, pickupId: pickup._id, customerId: pickup.customerId,
@@ -193,6 +245,7 @@ const openPickupStates = ["pending", "assigned", "accepted"];
 const unassigned = { collectorId: null, collectorName: null, collectorEmail: null, reserved: false };
 
 async function planChange(db, session, user, pickup, input) {
+  // Decide which fields to save once the role and current status have been checked.
   const { action } = input;
   // Member 2 (Module 1) - Availability and job acceptance
   if (action === "assign") {
@@ -246,7 +299,8 @@ export async function updatePickup({ client, db }, user, pickupId, input) {
   return client.withSession((session) => session.withTransaction(async () => {
     const pickup = await getPickup(db, user, pickupId, session);
     const historyIndex = pickup.history.length;
-    const { status, event, fields } = await planChange(db, session, user, pickup, input);
+    const change = await planChange(db, session, user, pickup, input);
+    const { status, event, fields } = change;
     const entry = {
       status, event, actor: user.name, actorId: user._id, at: new Date(),
       scheduledAt: fields.scheduledAt || pickup.scheduledAt,

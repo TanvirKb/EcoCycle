@@ -17,7 +17,10 @@ function fixture() {
   const pickup = { _id: input.pickupId, customerId: customer._id };
   const matches = (record, filter) => Object.entries(filter).every(([key, value]) => record[key] === value);
   const collections = {
-    pickups: { findOne: async (filter) => matches(pickup, filter) ? pickup : null },
+    pickups: { findOne: async (filter) => {
+      if (matches(pickup, filter)) return pickup;
+      return null;
+    } },
     complaints: {
       find: (filter) => ({ sort: () => ({ toArray: async () => structuredClone(records.filter((record) => matches(record, filter))) }) }),
       findOne: async (filter) => records.find((record) => matches(record, filter)),

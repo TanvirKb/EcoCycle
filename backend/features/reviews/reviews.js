@@ -27,14 +27,20 @@ export async function createReview(db, user, { pickupId, rating, comment }) {
 
 // Calculate the average from all reviews and show the 10 latest.
 export async function collectorDirectory(db, collectorId) {
+  const filter = { role: "collector" };
+  if (collectorId) filter._id = collectorId;
+  else filter.status = "active";
+
+  // $lookup joins users with their reviews. MongoDB calculates the rating and count.
   return db.collection("users").aggregate([
-    { $match: { role: "collector", ...(collectorId ? { _id: collectorId } : { status: "active" }) } },
+    { $match: filter },
     { $sort: { name: 1 } },
     { $project: { name: 1, serviceArea: 1, vehicle: 1 } },
     { $lookup: {
       from: "reviews", localField: "_id", foreignField: "collectorId", as: "rating",
       pipeline: [{ $group: { _id: null, average: { $avg: "$rating" }, count: { $sum: 1 } } }],
     } },
+    // Load only the ten latest reviews for display.
     { $lookup: {
       from: "reviews", localField: "_id", foreignField: "collectorId", as: "reviews",
       pipeline: [{ $sort: { createdAt: -1 } }, { $limit: 10 }, { $project: { name: 1, rating: 1, comment: 1, createdAt: 1 } }],

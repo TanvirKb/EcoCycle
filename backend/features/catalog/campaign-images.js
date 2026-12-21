@@ -5,6 +5,7 @@ import { requireCondition, requireRole } from "../../shared/http.js";
 // Member 4 (Module 1) - Store reusable campaign images
 export function listCampaignImages(db, user) {
   requireRole(user, "admin");
+  // The library list needs names and IDs. Load the actual image only when selected.
   return db.collection("campaignImages").find({}, { projection: { data: 0 } })
     .sort({ createdAt: -1 }).toArray();
 }
@@ -23,8 +24,13 @@ export async function getCampaignImage(db, user, imageId) {
   if (user.role === "customer") {
     const now = new Date();
     const activeCategories = await db.collection("categories").find({ active: true }, { projection: { _id: 1 } }).toArray();
+    const activeCategoryIds = [];
+    for (const category of activeCategories) {
+      activeCategoryIds.push(category._id);
+    }
+    // Customers can see an image when it belongs to an active campaign.
     const campaign = await db.collection("campaigns").findOne({
-      imageId, categoryId: { $in: activeCategories.map(({ _id }) => _id) },
+      imageId, categoryId: { $in: activeCategoryIds },
       startsAt: { $lte: now }, endsAt: { $gt: now },
     });
     requireCondition(campaign, 404, "Campaign image not found.");

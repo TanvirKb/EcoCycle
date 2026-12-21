@@ -24,10 +24,13 @@ export function databaseErrorMessage(error) {
 // Shared - MongoDB connection
 // Reuse the database connection and retry if it fails.
 export function database() {
-  connection ??= connect().catch((error) => {
-    connection = undefined;
-    throw error;
-  });
+  if (!connection) {
+    // Save the connection promise so simultaneous requests use the same MongoClient.
+    connection = connect().catch((error) => {
+      connection = undefined;
+      throw error;
+    });
+  }
   return connection;
 }
 
@@ -43,6 +46,7 @@ async function connect() {
   try {
     await client.connect();
     const db = client.db(process.env.MONGODB_DB || "ecocycle");
+    // Indexes speed up queries and enforce unique emails, categories and reserved pickup times.
     await Promise.all([
       db.collection("users").createIndex({ email: 1 }, { unique: true }),
       db.collection("sessions").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),

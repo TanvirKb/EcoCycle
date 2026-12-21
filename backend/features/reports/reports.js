@@ -8,6 +8,7 @@ const collectedStatuses = ["collected", "completed"];
 // Shared by Members 2 and 4 - Report date filter
 function dateFilter(parameters) {
   const range = {};
+  // $gte includes the start date and $lt excludes the end boundary.
   for (const [field, operator] of [["from", "$gte"], ["to", "$lt"]]) {
     const value = parameters.get(field);
     if (!value) continue;
@@ -16,14 +17,18 @@ function dateFilter(parameters) {
     range[operator] = date;
   }
   requireCondition(!range.$gte || !range.$lt || range.$gte < range.$lt, 400, "End must be after the start.");
-  return range.$gte || range.$lt ? range : null;
+  if (!range.$gte && !range.$lt) return null;
+  return range;
 }
 
 // Member 4 (Module 3) - Admin recycling reports
 // Group points earned and redeemed by month using the app time zone.
 function rewardAnalytics(db, range) {
+  const filter = { type: { $in: ["earned", "redeemed"] } };
+  if (range) filter.createdAt = range;
+  // $facet calculates the monthly totals and customer totals in the same query.
   return db.collection("ledger").aggregate([
-    { $match: { ...(range && { createdAt: range }), type: { $in: ["earned", "redeemed"] } } },
+    { $match: filter },
     { $facet: {
       periods: [
         { $group: {
@@ -47,14 +52,20 @@ function rewardAnalytics(db, range) {
 
 // Member 4 (Module 3) - Admin recycling reports
 function adminDetails({ customerActivity = [] }, { periods = [], earned = [] } = {}) {
-  const byCustomer = new Map(customerActivity.map((customer) => [customer._id, { ...customer, points: 0 }]));
+  // Start with pickup statistics, then add the points earned by each customer.
+  const byCustomer = new Map();
+  for (const customer of customerActivity) {
+    byCustomer.set(customer._id, { ...customer, points: 0 });
+  }
   for (const { _id, points, name } of earned) {
     const customer = byCustomer.get(_id) ?? { _id, name, requests: 0, kilograms: 0 };
     byCustomer.set(_id, { ...customer, points });
   }
   const totals = new Map();
   const months = new Map();
-  for (const { _id: { month, type }, points, count } of periods) {
+  for (const item of periods) {
+    const { month, type } = item._id;
+    const { points, count } = item;
     const total = totals.get(type) ?? { _id: type, points: 0, count: 0 };
     total.points += points;
     total.count += count;
@@ -73,8 +84,11 @@ function adminDetails({ customerActivity = [] }, { periods = [], earned = [] } =
 // Member 2 (Module 3) - Collector performance report
 // Use the collector's assigned pickups for the totals and table.
 async function collectorReport(db, collectorId, range) {
+  const filter = { collectorId };
+  if (range) filter.scheduledAt = range;
+  // Only the current collector's pickups and their matching ratings are included.
   const jobs = await db.collection("pickups").aggregate([
-    { $match: { collectorId, ...(range && { scheduledAt: range }) } },
+    { $match: filter },
     { $sort: { scheduledAt: -1, _id: -1 } },
     { $lookup: {
       from: "reviews", localField: "_id", foreignField: "_id", as: "review",
@@ -91,7 +105,8 @@ async function collectorReport(db, collectorId, range) {
   const customers = new Set();
   let ratingSum = 0;
   let ratingCount = 0;
-  const records = jobs.map((job) => {
+  const records = [];
+  for (const job of jobs) {
     counts[job.status] = (counts[job.status] ?? 0) + 1;
     customers.add(job.customerId);
     const collected = collectedStatuses.includes(job.status);
@@ -104,23 +119,35 @@ async function collectorReport(db, collectorId, range) {
       category.kilograms += entry.quantity;
       wasteByCategory.set(entry.categoryId, category);
     }
-    const rating = job.status === "completed" ? (job.rating ?? null) : null;
+    let rating = null;
+    if (job.status === "completed") rating = job.rating ?? null;
     if (rating !== null) {
       ratingSum += rating;
       ratingCount++;
     }
-    return {
+    const categories = [];
+    for (const entry of entries) {
+      categories.push(entry.name);
+    }
+    if (categories.length === 0) categories.push(job.categoryName);
+    records.push({
       _id: job._id, scheduledAt: job.scheduledAt, customerName: job.customerName, status: job.status, rating, kilograms,
-      categories: entries.length ? entries.map(({ name }) => name) : [job.categoryName],
-    };
-  });
+      categories,
+    });
+  }
 
+  let rating = null;
+  if (ratingCount) rating = { _id: null, average: ratingSum / ratingCount, count: ratingCount };
+  const collectors = [];
+  if (jobs.length) {
+    collectors.push({ _id: collectorId, name: jobs[0].collectorName, jobs: jobs.length, completed: counts.completed ?? 0 });
+  }
   return {
     counts, records,
     waste: [...wasteByCategory.values()].sort((left, right) => right.kilograms - left.kilograms),
-    rating: ratingCount ? { _id: null, average: ratingSum / ratingCount, count: ratingCount } : null,
+    rating,
     customers: customers.size, points: [],
-    collectors: jobs.length ? [{ _id: collectorId, name: jobs[0].collectorName, jobs: jobs.length, completed: counts.completed ?? 0 }] : [],
+    collectors,
   };
 }
 
@@ -130,7 +157,10 @@ export async function report(db, user, parameters) {
   const range = dateFilter(parameters);
   if (user.role === "collector") return collectorReport(db, user._id, range);
   // Admin reports use the request date. Collector reports use the pickup date.
-  const filter = range ? { createdAt: range } : {};
+  const filter = {};
+  if (range) filter.createdAt = range;
+  // MongoDB groups records by status, waste category, customer and collector.
+  // Keep this aggregation together so large reports do not load every pickup into JavaScript.
   const summary = db.collection("pickups").aggregate([
     { $match: filter },
     { $facet: {
@@ -175,8 +205,13 @@ export async function report(db, user, parameters) {
   ]).next();
   const [pickupSummary, rewards] = await Promise.all([summary, rewardAnalytics(db, range)]);
   const { counts, waste, customers, collectors, ratings } = pickupSummary;
+  const statusEntries = [];
+  for (const item of counts) {
+    statusEntries.push([item._id, item.count]);
+  }
+  const statusCounts = Object.fromEntries(statusEntries);
   return {
-    counts: Object.fromEntries(counts.map(({ _id, count }) => [_id, count])),
+    counts: statusCounts,
     waste, customers: customers[0]?.count || 0,
     collectors, rating: ratings[0] || null,
     ...adminDetails(pickupSummary, rewards ?? undefined),

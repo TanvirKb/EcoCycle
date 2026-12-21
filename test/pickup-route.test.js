@@ -9,7 +9,10 @@ const collector = { _id: "collector", role: "collector", status: "active" };
 function fixture() {
   const pickup = { _id: "pickup", collectorId: collector._id, status: "accepted", point: destination };
   const db = { collection: () => ({
-    findOne: async ({ _id, collectorId }) => _id === pickup._id && collectorId === pickup.collectorId ? pickup : null,
+    findOne: async ({ _id, collectorId }) => {
+      if (_id === pickup._id && collectorId === pickup.collectorId) return pickup;
+      return null;
+    },
   }) };
   const route = (user = collector, start = origin) => getPickupRoute(db, user, pickup._id, start);
   return { pickup, route };
@@ -40,8 +43,8 @@ test("routes use the saved pickup point and preserve distance, duration and step
   const requests = [];
   t.mock.method(globalThis, "fetch", async (input, options) => {
     requests.push({ url: new URL(input), options });
-    return requests.at(-1).url.pathname === "/pelias/v1/search"
-      ? Response.json(addressResponse) : answer();
+    if (requests.at(-1).url.pathname === "/pelias/v1/search") return Response.json(addressResponse);
+    return answer();
   });
 
   const expected = {

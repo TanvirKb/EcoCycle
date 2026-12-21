@@ -35,14 +35,19 @@ const db = { collection(name) {
     assert.equal($project.entries, "$collection.entries");
     const range = $match.scheduledAt;
     const reviewCollector = $lookup.pipeline[0].$match.collectorId;
-    const rows = jobs.map((job) => ({
-      collectorId: collector._id, customerId: "customer", customerName: "Customer", categoryName: "Paper",
-      ...job, scheduledAt: new Date(job.scheduledAt),
-    })).filter((job) => job.collectorId === $match.collectorId
-      && (!range?.$gte || job.scheduledAt >= range.$gte) && (!range?.$lt || job.scheduledAt < range.$lt)
-    ).sort((left, right) => right.scheduledAt - left.scheduledAt).map((job) => ({
-      ...job, rating: reviews.find((entry) => entry._id === job._id && entry.collectorId === reviewCollector)?.rating,
-    }));
+    const rows = [];
+    for (const job of jobs) {
+      const row = {
+        collectorId: collector._id, customerId: "customer", customerName: "Customer", categoryName: "Paper",
+        ...job, scheduledAt: new Date(job.scheduledAt),
+      };
+      if (row.collectorId !== $match.collectorId) continue;
+      if (range?.$gte && !(row.scheduledAt >= range.$gte)) continue;
+      if (range?.$lt && !(row.scheduledAt < range.$lt)) continue;
+      row.rating = reviews.find((entry) => entry._id === row._id && entry.collectorId === reviewCollector)?.rating;
+      rows.push(row);
+    }
+    rows.sort((left, right) => right.scheduledAt - left.scheduledAt);
     return { toArray: async () => rows };
   } };
 } };
